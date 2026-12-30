@@ -47,6 +47,9 @@ public:
     int tileSize() const { return tileSize_; }
     int spawnTileX() const { return spawnTileX_; }
     int spawnTileY() const { return spawnTileY_; }
+    int extractionTileX() const { return extractionTileX_; }
+    int extractionTileY() const { return extractionTileY_; }
+    const std::string& tutorialText() const { return tutorialText_; }
     const std::vector<GuardSpawnDef>& guardSpawns() const { return guardSpawns_; }
     const CombatConfig& combatConfig() const { return combatConfig_; }
     const std::vector<PickupDef>& pickupDefs() const { return pickupDefs_; }
@@ -64,6 +67,9 @@ private:
     int tileSize_ = 48;
     int spawnTileX_ = 1;
     int spawnTileY_ = 1;
+    int extractionTileX_ = 1;
+    int extractionTileY_ = 1;
+    std::string tutorialText_;
     std::vector<int> tiles_;
     std::vector<GuardSpawnDef> guardSpawns_;
     CombatConfig combatConfig_;

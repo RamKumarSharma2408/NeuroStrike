@@ -28,7 +28,7 @@ struct WorldUpgradeStation {
 };
 
 /**
- * Owns the SDL window, renderer, camera, 60 FPS loop, stealth AI, combat, puzzles, and saves.
+ * Owns the SDL window, renderer, camera, 60 FPS loop, menus, stealth AI, combat, puzzles, and saves.
  */
 class Game {
 public:
@@ -36,16 +36,27 @@ public:
     void run();
 
 private:
+    bool loadLevel(int levelNum, std::string& outError);
     void resetLevel();
+    void startNewGame();
+    void continueGame();
+
     void handleEvents();
+    void handleMenuEvent(const SDL_Event& event);
     void handlePuzzleEvent(const SDL_Event& event, Puzzle& activePuzzle);
+    void activateMenuSelection();
+
     void tryInteract();
     int findNearbyInteractable() const;
     int findNearbyUpgradeStation() const;
+    void countObjectives(int& outSolved, int& outTotal) const;
+    bool allObjectivesComplete() const;
+
     void update(float dt);
     void render();
     void renderVisionCone(const Guard& guard, float camX, float camY);
     void renderInteractables(float camX, float camY);
+    void renderExtraction(float camX, float camY);
     void renderHud();
     void renderDeathOverlay();
     void renderDebugOverlay(float camX, float camY);
@@ -53,6 +64,10 @@ private:
     bool running_ = false;
     bool sdlInitialized_ = false;
     bool debugOverlay_ = false;
+    bool hasSaveFile_ = false;
+
+    int currentLevel_ = 1;
+    int menuSelection_ = 0;
 
     WindowPtr window_;
     RendererPtr renderer_;

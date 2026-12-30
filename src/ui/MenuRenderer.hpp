@@ -1,0 +1,38 @@
+#pragma once
+
+#include "core/GameStateManager.hpp"
+
+#include <SDL.h>
+#include <string>
+#include <vector>
+
+namespace neurostrike {
+
+/**
+ * Renders Main Menu, Pause Menu, and Level/Campaign Complete overlays
+ * and resolves button hit-testing.
+ */
+class MenuRenderer {
+public:
+    static std::vector<SDL_Rect> buttonRects(int itemCount, int viewW, int viewH);
+    static int hitTestButton(int mouseX, int mouseY, int itemCount, int viewW, int viewH);
+
+    static void renderMainMenu(SDL_Renderer* renderer,
+                               int viewW,
+                               int viewH,
+                               int selectedIdx,
+                               bool hasSave);
+
+    static void renderPauseMenu(SDL_Renderer* renderer,
+                                int viewW,
+                                int viewH,
+                                int selectedIdx);
+
+    static void renderLevelComplete(SDL_Renderer* renderer,
+                                    int viewW,
+                                    int viewH,
+                                    int completedLevel,
+                                    bool isCampaignEnd);
+};
+
+}  // namespace neurostrike

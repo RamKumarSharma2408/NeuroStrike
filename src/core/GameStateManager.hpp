@@ -9,24 +9,45 @@ enum class GameState {
     UpgradePuzzle
 };
 
+enum class ScreenMode {
+    MainMenu,
+    Playing,
+    Paused,
+    LevelComplete,
+    CampaignComplete,
+    Dead
+};
+
 /**
- * Coordinates the active top-level gameplay state (one drives at a time).
+ * Coordinates top-level screen mode and active gameplay state (one drives at a time).
  */
 class GameStateManager {
 public:
     void setState(GameState state) { state_ = state; }
     GameState state() const { return state_; }
 
-    void setPlayerDead(bool dead) { playerDead_ = dead; }
+    void setScreen(ScreenMode screen) { screen_ = screen; }
+    ScreenMode screen() const { return screen_; }
+
+    void setPlayerDead(bool dead) {
+        playerDead_ = dead;
+        if (dead) {
+            screen_ = ScreenMode::Dead;
+        }
+    }
     bool isPlayerDead() const { return playerDead_; }
 
-    void reset() {
+    void resetForPlay() {
         state_ = GameState::Explore;
+        screen_ = ScreenMode::Playing;
         playerDead_ = false;
     }
 
+    void reset() { resetForPlay(); }
+
 private:
     GameState state_ = GameState::Explore;
+    ScreenMode screen_ = ScreenMode::MainMenu;
     bool playerDead_ = false;
 };
 

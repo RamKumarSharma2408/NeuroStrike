@@ -67,9 +67,23 @@ void testJsonTileMapLoad() {
     assert(map.height() == 24);
     assert(map.tileSize() == 48);
     assert(map.guardSpawns().size() == 4);
+    assert(!map.tutorialText().empty());
+    assert(map.tileAt(map.extractionTileX(), map.extractionTileY()) == 0);
     // Border tile (0,0) is a wall, spawn tile should be walkable floor.
     assert(map.tileAt(0, 0) == 1);
     assert(map.tileAt(map.spawnTileX(), map.spawnTileY()) == 0);
+
+    // Level 2: larger, harder guards & puzzles, valid extraction
+    neurostrike::TileMap map2;
+    std::string err2;
+    const std::string level2Path = std::string(NEUROSTRIKE_SOURCE_DATA_DIR) + "/levels/level2.json";
+    assert(map2.loadFromFile(level2Path, err2) && err2.empty());
+    assert(map2.width() == 40 && map2.height() == 26);
+    assert(map2.guardSpawns().size() == 5);
+    assert(map2.guardSpawns()[0].visionRange > map.guardSpawns()[0].visionRange);
+    assert(map2.combatConfig().guardMaxHealth > map.combatConfig().guardMaxHealth);
+    assert(map2.tileAt(map2.spawnTileX(), map2.spawnTileY()) == 0);
+    assert(map2.tileAt(map2.extractionTileX(), map2.extractionTileY()) == 0);
 }
 
 }  // namespace

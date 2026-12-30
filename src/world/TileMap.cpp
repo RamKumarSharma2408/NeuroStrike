@@ -68,6 +68,17 @@ bool TileMap::loadFromFile(const std::string& path, std::string& outError) {
         spawnTileY_ = 1;
     }
 
+    if (root.contains("extraction")) {
+        const auto& ext = root.at("extraction");
+        extractionTileX_ = ext.value("x", width_ - 2);
+        extractionTileY_ = ext.value("y", height_ - 2);
+    } else {
+        extractionTileX_ = width_ - 2;
+        extractionTileY_ = height_ - 2;
+    }
+
+    tutorialText_ = root.value("tutorialText", "");
+
     guardSpawns_.clear();
     if (root.contains("guards") && root.at("guards").is_array()) {
         for (const auto& g : root.at("guards")) {

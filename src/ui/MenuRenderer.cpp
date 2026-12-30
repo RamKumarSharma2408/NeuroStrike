@@ -1,0 +1,143 @@
+#include "ui/MenuRenderer.hpp"
+#include "ui/BitmapFont.hpp"
+
+namespace neurostrike {
+
+namespace {
+
+void drawButton(SDL_Renderer* renderer,
+                const SDL_Rect& rect,
+                const std::string& label,
+                bool selected,
+                bool enabled) {
+    if (!enabled) {
+        SDL_SetRenderDrawColor(renderer, 24, 28, 34, 220);
+    } else if (selected) {
+        SDL_SetRenderDrawColor(renderer, 42, 92, 118, 245);
+    } else {
+        SDL_SetRenderDrawColor(renderer, 28, 36, 48, 235);
+    }
+    SDL_RenderFillRect(renderer, &rect);
+
+    if (!enabled) {
+        SDL_SetRenderDrawColor(renderer, 70, 75, 85, 180);
+    } else if (selected) {
+        SDL_SetRenderDrawColor(renderer, 110, 225, 255, 255);
+    } else {
+        SDL_SetRenderDrawColor(renderer, 95, 135, 165, 220);
+    }
+    SDL_RenderDrawRect(renderer, &rect);
+
+    const int textW = BitmapFont::textWidth(label, 2);
+    const int tx = rect.x + (rect.w - textW) / 2;
+    const int ty = rect.y + (rect.h - 14) / 2;
+    const SDL_Color textCol = enabled
+                                  ? (selected ? SDL_Color{255, 255, 255, 255}
+                                              : SDL_Color{210, 225, 240, 255})
+                                  : SDL_Color{105, 112, 125, 200};
+    BitmapFont::drawText(renderer, label, tx, ty, 2, textCol);
+}
+
+}  // namespace
+
+std::vector<SDL_Rect> MenuRenderer::buttonRects(int itemCount, int viewW, int viewH) {
+    std::vector<SDL_Rect> rects;
+    constexpr int kBtnW = 280;
+    constexpr int kBtnH = 48;
+    constexpr int kGap = 16;
+    const int totalH = itemCount * kBtnH + (itemCount - 1) * kGap;
+    const int startY = (viewH - totalH) / 2 + 30;
+    const int startX = (viewW - kBtnW) / 2;
+
+    for (int i = 0; i < itemCount; ++i) {
+        rects.push_back(SDL_Rect{startX, startY + i * (kBtnH + kGap), kBtnW, kBtnH});
+    }
+    return rects;
+}
+
+int MenuRenderer::hitTestButton(int mouseX, int mouseY, int itemCount, int viewW, int viewH) {
+    const auto rects = buttonRects(itemCount, viewW, viewH);
+    for (size_t i = 0; i < rects.size(); ++i) {
+        const SDL_Rect& r = rects[i];
+        if (mouseX >= r.x && mouseX <= r.x + r.w && mouseY >= r.y && mouseY <= r.y + r.h) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+void MenuRenderer::renderMainMenu(SDL_Renderer* renderer,
+                                  int viewW,
+                                  int viewH,
+                                  int selectedIdx,
+                                  bool hasSave) {
+    SDL_SetRenderDrawColor(renderer, 14, 18, 24, 255);
+    SDL_RenderClear(renderer);
+
+    const std::string title = "NEUROSTRIKE";
+    const int titleW = BitmapFont::textWidth(title, 5);
+    BitmapFont::drawText(renderer, title, (viewW - titleW) / 2, viewH / 2 - 170, 5,
+                         SDL_Color{85, 220, 175, 255});
+
+    const std::string sub = "STEALTH  |  ARCADE COMBAT  |  TACTICAL PUZZLES";
+    const int subW = BitmapFont::textWidth(sub, 1);
+    BitmapFont::drawText(renderer, sub, (viewW - subW) / 2, viewH / 2 - 115, 1,
+                         SDL_Color{155, 185, 210, 255});
+
+    const auto rects = buttonRects(3, viewW, viewH);
+    drawButton(renderer, rects[0], "NEW GAME", selectedIdx == 0, true);
+    drawButton(renderer, rects[1], "CONTINUE", selectedIdx == 1, hasSave);
+    drawButton(renderer, rects[2], "QUIT", selectedIdx == 2, true);
+
+    const std::string hint = "ARROWS/MOUSE TO SELECT   ENTER/CLICK TO CONFIRM";
+    const int hintW = BitmapFont::textWidth(hint, 1);
+    BitmapFont::drawText(renderer, hint, (viewW - hintW) / 2, viewH - 42, 1,
+                         SDL_Color{130, 145, 165, 255});
+}
+
+void MenuRenderer::renderPauseMenu(SDL_Renderer* renderer,
+                                   int viewW,
+                                   int viewH,
+                                   int selectedIdx) {
+    SDL_Rect dim{0, 0, viewW, viewH};
+    SDL_SetRenderDrawColor(renderer, 8, 10, 14, 190);
+    SDL_RenderFillRect(renderer, &dim);
+
+    const std::string title = "PAUSED";
+    const int titleW = BitmapFont::textWidth(title, 4);
+    BitmapFont::drawText(renderer, title, (viewW - titleW) / 2, viewH / 2 - 165, 4,
+                         SDL_Color{120, 225, 255, 255});
+
+    const auto rects = buttonRects(4, viewW, viewH);
+    drawButton(renderer, rects[0], "RESUME", selectedIdx == 0, true);
+    drawButton(renderer, rects[1], "RESTART LEVEL", selectedIdx == 1, true);
+    drawButton(renderer, rects[2], "MAIN MENU", selectedIdx == 2, true);
+    drawButton(renderer, rects[3], "QUIT", selectedIdx == 3, true);
+}
+
+void MenuRenderer::renderLevelComplete(SDL_Renderer* renderer,
+                                       int viewW,
+                                       int viewH,
+                                       int completedLevel,
+                                       bool isCampaignEnd) {
+    SDL_Rect dim{0, 0, viewW, viewH};
+    SDL_SetRenderDrawColor(renderer, 8, 14, 12, 205);
+    SDL_RenderFillRect(renderer, &dim);
+
+    const std::string title = isCampaignEnd ? "MISSION ACCOMPLISHED!" : "SECTOR CLEARED!";
+    const int titleW = BitmapFont::textWidth(title, 3);
+    BitmapFont::drawText(renderer, title, (viewW - titleW) / 2, viewH / 2 - 120, 3,
+                         SDL_Color{85, 235, 145, 255});
+
+    const std::string msg = isCampaignEnd
+                                ? "ALL FACILITIES INFILTRATED. PROGRESS SAVED."
+                                : ("LEVEL " + std::to_string(completedLevel) + " COMPLETE. PROGRESS SAVED.");
+    const int msgW = BitmapFont::textWidth(msg, 2);
+    BitmapFont::drawText(renderer, msg, (viewW - msgW) / 2, viewH / 2 - 60, 2,
+                         SDL_Color{215, 235, 225, 255});
+
+    const auto rects = buttonRects(1, viewW, viewH);
+    drawButton(renderer, rects[0], isCampaignEnd ? "MAIN MENU" : "NEXT LEVEL", true, true);
+}
+
+}  // namespace neurostrike

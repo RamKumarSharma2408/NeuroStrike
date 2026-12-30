@@ -1,6 +1,7 @@
 #include "core/Game.hpp"
 #include "ai/los.h"
 #include "ui/BitmapFont.hpp"
+#include "ui/MenuRenderer.hpp"
 #include "ui/PuzzleRenderer.hpp"
 
 #include <SDL.h>
@@ -73,12 +74,7 @@ void drawHudBar(SDL_Renderer* renderer, int x, int y, int w, int h, float ratio,
 
 }  // namespace
 
-bool Game::init(const std::string& levelPath, std::string& outError) {
-    const std::string resolvedLevel = resolveDataPath(levelPath, "levels/level1.json");
-    if (!tileMap_.loadFromFile(resolvedLevel, outError)) {
-        return false;
-    }
-
+bool Game::init(const std::string& /*levelPath*/, std::string& outError) {
     const std::string resolvedPuzzles =
         resolveDataPath("data/puzzles/mission_puzzles.json", "puzzles/mission_puzzles.json");
     if (!puzzleFactory_.loadConfig(resolvedPuzzles, outError)) {
@@ -91,7 +87,11 @@ bool Game::init(const std::string& levelPath, std::string& outError) {
         return false;
     }
 
-    SaveManager::load(savePath_, saveData_);
+    hasSaveFile_ = SaveManager::load(savePath_, saveData_);
+
+    if (!loadLevel(1, outError)) {
+        return false;
+    }
 
     if (SDL_Init(SDL_INIT_VIDEO) != 0) {
         outError = std::string("SDL_Init failed: ") + SDL_GetError();
@@ -99,18 +99,16 @@ bool Game::init(const std::string& levelPath, std::string& outError) {
     }
     sdlInitialized_ = true;
 
-    const int worldW = tileMap_.width() * tileMap_.tileSize();
-    const int worldH = tileMap_.height() * tileMap_.tileSize();
-    const int winW = std::min(1280, worldW);
-    const int winH = std::min(720, worldH);
-    camera_ = Camera{winW, winH};
+    constexpr int kWinW = 1280;
+    constexpr int kWinH = 720;
+    camera_ = Camera{kWinW, kWinH};
 
     window_.reset(SDL_CreateWindow(
-        "NeuroStrike - Milestone 5 (Upgrades & Save/Load)",
+        "NeuroStrike",
         SDL_WINDOWPOS_CENTERED,
         SDL_WINDOWPOS_CENTERED,
-        winW,
-        winH,
+        kWinW,
+        kWinH,
         SDL_WINDOW_SHOWN));
     if (!window_) {
         outError = std::string("SDL_CreateWindow failed: ") + SDL_GetError();
@@ -127,8 +125,20 @@ bool Game::init(const std::string& levelPath, std::string& outError) {
     }
     SDL_SetRenderDrawBlendMode(renderer_.get(), SDL_BLENDMODE_BLEND);
 
-    resetLevel();
+    stateManager_.setScreen(ScreenMode::MainMenu);
+    menuSelection_ = 0;
     running_ = true;
+    return true;
+}
+
+bool Game::loadLevel(int levelNum, std::string& outError) {
+    currentLevel_ = std::clamp(levelNum, 1, 2);
+    const std::string sub = "levels/level" + std::to_string(currentLevel_) + ".json";
+    const std::string resolved = resolveDataPath("data/" + sub, sub);
+    if (!tileMap_.loadFromFile(resolved, outError)) {
+        return false;
+    }
+    resetLevel();
     return true;
 }
 
@@ -173,7 +183,7 @@ void Game::resetLevel() {
         combat_.applyUpgrade(upg);
     }
 
-    stateManager_.reset();
+    stateManager_.resetForPlay();
     gunshotSoundTimer_ = 0.0f;
     screenShakeTimer_ = 0.0f;
     screenShakeIntensity_ = 0.0f;
@@ -184,6 +194,24 @@ void Game::resetLevel() {
                    playerRect_.y + playerRect_.h * 0.5f,
                    worldW,
                    worldH);
+}
+
+void Game::startNewGame() {
+    saveData_ = SaveData{};
+    saveData_.currentLevel = 1;
+    SaveManager::save(savePath_, saveData_);
+    hasSaveFile_ = true;
+
+    std::string err;
+    loadLevel(1, err);
+}
+
+void Game::continueGame() {
+    if (!hasSaveFile_) {
+        return;
+    }
+    std::string err;
+    loadLevel(saveData_.currentLevel, err);
 }
 
 void Game::run() {
@@ -217,6 +245,12 @@ void Game::handleEvents() {
             continue;
         }
 
+        const ScreenMode screen = stateManager_.screen();
+        if (screen != ScreenMode::Playing && screen != ScreenMode::Dead) {
+            handleMenuEvent(event);
+            continue;
+        }
+
         if (stateManager_.state() == GameState::TacticalPause ||
             stateManager_.state() == GameState::UpgradePuzzle) {
             if (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE) {
@@ -238,18 +272,86 @@ void Game::handleEvents() {
             continue;
         }
 
-        if (event.type == SDL_KEYDOWN) {
+        if (event.type == SDL_KEYDOWN && event.key.repeat == 0) {
             if (event.key.keysym.sym == SDLK_ESCAPE) {
-                running_ = false;
-            } else if (event.key.keysym.sym == SDLK_F1 && event.key.repeat == 0) {
+                if (stateManager_.isPlayerDead()) {
+                    stateManager_.setScreen(ScreenMode::MainMenu);
+                    menuSelection_ = 0;
+                } else {
+                    stateManager_.setScreen(ScreenMode::Paused);
+                    menuSelection_ = 0;
+                }
+            } else if (event.key.keysym.sym == SDLK_F1) {
                 debugOverlay_ = !debugOverlay_;
-            } else if (event.key.keysym.sym == SDLK_e && event.key.repeat == 0 &&
-                       !stateManager_.isPlayerDead()) {
+            } else if (event.key.keysym.sym == SDLK_e && !stateManager_.isPlayerDead()) {
                 tryInteract();
             } else if (event.key.keysym.sym == SDLK_r && stateManager_.isPlayerDead()) {
                 resetLevel();
             }
         }
+    }
+}
+
+void Game::handleMenuEvent(const SDL_Event& event) {
+    const ScreenMode screen = stateManager_.screen();
+    const int itemCount = (screen == ScreenMode::MainMenu) ? 3
+                          : (screen == ScreenMode::Paused) ? 4
+                                                           : 1;
+
+    if (event.type == SDL_MOUSEMOTION) {
+        const int hit = MenuRenderer::hitTestButton(
+            event.motion.x, event.motion.y, itemCount, camera_.viewWidth(), camera_.viewHeight());
+        if (hit >= 0) {
+            menuSelection_ = hit;
+        }
+    } else if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
+        const int hit = MenuRenderer::hitTestButton(
+            event.button.x, event.button.y, itemCount, camera_.viewWidth(), camera_.viewHeight());
+        if (hit >= 0) {
+            menuSelection_ = hit;
+            activateMenuSelection();
+        }
+    } else if (event.type == SDL_KEYDOWN && event.key.repeat == 0) {
+        const SDL_Keycode sym = event.key.keysym.sym;
+        if (sym == SDLK_UP || sym == SDLK_w) {
+            menuSelection_ = (menuSelection_ + itemCount - 1) % itemCount;
+        } else if (sym == SDLK_DOWN || sym == SDLK_s) {
+            menuSelection_ = (menuSelection_ + 1) % itemCount;
+        } else if (sym == SDLK_RETURN || sym == SDLK_SPACE) {
+            activateMenuSelection();
+        } else if (sym == SDLK_ESCAPE && screen == ScreenMode::Paused) {
+            stateManager_.setScreen(ScreenMode::Playing);
+        }
+    }
+}
+
+void Game::activateMenuSelection() {
+    const ScreenMode screen = stateManager_.screen();
+    if (screen == ScreenMode::MainMenu) {
+        if (menuSelection_ == 0) {
+            startNewGame();
+        } else if (menuSelection_ == 1 && hasSaveFile_) {
+            continueGame();
+        } else if (menuSelection_ == 2) {
+            running_ = false;
+        }
+    } else if (screen == ScreenMode::Paused) {
+        if (menuSelection_ == 0) {
+            stateManager_.setScreen(ScreenMode::Playing);
+        } else if (menuSelection_ == 1) {
+            resetLevel();
+        } else if (menuSelection_ == 2) {
+            stateManager_.setScreen(ScreenMode::MainMenu);
+            menuSelection_ = 0;
+        } else if (menuSelection_ == 3) {
+            running_ = false;
+        }
+    } else if (screen == ScreenMode::LevelComplete) {
+        std::string err;
+        loadLevel(currentLevel_ + 1, err);
+    } else if (screen == ScreenMode::CampaignComplete) {
+        stateManager_.setScreen(ScreenMode::MainMenu);
+        menuSelection_ = 0;
     }
 }
 
@@ -346,6 +448,27 @@ int Game::findNearbyUpgradeStation() const {
     return bestIdx;
 }
 
+void Game::countObjectives(int& outSolved, int& outTotal) const {
+    outSolved = 0;
+    outTotal = 0;
+    for (const auto& item : interactables_) {
+        if (item.def.kind == InteractableKind::Terminal ||
+            item.def.kind == InteractableKind::AlarmPanel) {
+            ++outTotal;
+            if (item.solved) {
+                ++outSolved;
+            }
+        }
+    }
+}
+
+bool Game::allObjectivesComplete() const {
+    int solved = 0;
+    int total = 0;
+    countObjectives(solved, total);
+    return solved >= total;
+}
+
 void Game::tryInteract() {
     const int idx = findNearbyInteractable();
     if (idx >= 0) {
@@ -373,7 +496,7 @@ void Game::tryInteract() {
 }
 
 void Game::update(float dt) {
-    if (stateManager_.isPlayerDead()) {
+    if (stateManager_.screen() != ScreenMode::Playing || stateManager_.isPlayerDead()) {
         return;
     }
 
@@ -424,6 +547,7 @@ void Game::update(float dt) {
                         combat_.applyUpgrade(st.def.upgradeKey);
                     }
                     SaveManager::save(savePath_, saveData_);
+                    hasSaveFile_ = true;
                     st.puzzle.reset();
                     activeUpgradeIndex_ = -1;
                     stateManager_.setState(GameState::Explore);
@@ -503,6 +627,29 @@ void Game::update(float dt) {
 
     if (!combat_.player().isAlive()) {
         stateManager_.setPlayerDead(true);
+        return;
+    }
+
+    // Check extraction when all objectives are complete
+    if (allObjectivesComplete()) {
+        const float ts = static_cast<float>(tileMap_.tileSize());
+        const float ex = (static_cast<float>(tileMap_.extractionTileX()) + 0.5f) * ts;
+        const float ey = (static_cast<float>(tileMap_.extractionTileY()) + 0.5f) * ts;
+        const float edx = playerCenter.x - ex;
+        const float edy = playerCenter.y - ey;
+        if (edx * edx + edy * edy <= (ts * 0.65f) * (ts * 0.65f)) {
+            if (currentLevel_ < 2) {
+                saveData_.currentLevel = currentLevel_ + 1;
+                SaveManager::save(savePath_, saveData_);
+                hasSaveFile_ = true;
+                stateManager_.setScreen(ScreenMode::LevelComplete);
+            } else {
+                SaveManager::save(savePath_, saveData_);
+                hasSaveFile_ = true;
+                stateManager_.setScreen(ScreenMode::CampaignComplete);
+            }
+            return;
+        }
     }
 
     const int worldW = tileMap_.width() * tileMap_.tileSize();
@@ -511,13 +658,21 @@ void Game::update(float dt) {
 }
 
 void Game::render() {
+    if (stateManager_.screen() == ScreenMode::MainMenu) {
+        MenuRenderer::renderMainMenu(
+            renderer_.get(), camera_.viewWidth(), camera_.viewHeight(), menuSelection_, hasSaveFile_);
+        SDL_RenderPresent(renderer_.get());
+        return;
+    }
+
     SDL_SetRenderDrawColor(renderer_.get(), 18, 22, 28, 255);
     SDL_RenderClear(renderer_.get());
 
     float shakeX = 0.0f;
     float shakeY = 0.0f;
     const bool worldFrozen = (stateManager_.state() == GameState::TacticalPause ||
-                              stateManager_.state() == GameState::UpgradePuzzle);
+                              stateManager_.state() == GameState::UpgradePuzzle ||
+                              stateManager_.screen() != ScreenMode::Playing);
     if (screenShakeTimer_ > 0.0f && !worldFrozen) {
         const float phase = screenShakeTimer_ * 90.0f;
         shakeX = std::sin(phase) * screenShakeIntensity_;
@@ -559,6 +714,7 @@ void Game::render() {
         }
     }
 
+    renderExtraction(camX, camY);
     renderInteractables(camX, camY);
 
     for (const auto& guard : guards_) {
@@ -681,29 +837,62 @@ void Game::render() {
 
     renderHud();
 
-    if (stateManager_.state() == GameState::TacticalPause &&
-        activeInteractableIndex_ >= 0 &&
-        interactables_[static_cast<size_t>(activeInteractableIndex_)].puzzle) {
-        PuzzleRenderer::render(
-            renderer_.get(),
-            *interactables_[static_cast<size_t>(activeInteractableIndex_)].puzzle,
-            camera_.viewWidth(),
-            camera_.viewHeight());
-    } else if (stateManager_.state() == GameState::UpgradePuzzle &&
-               activeUpgradeIndex_ >= 0 &&
-               upgradeStations_[static_cast<size_t>(activeUpgradeIndex_)].puzzle) {
-        PuzzleRenderer::render(
-            renderer_.get(),
-            *upgradeStations_[static_cast<size_t>(activeUpgradeIndex_)].puzzle,
-            camera_.viewWidth(),
-            camera_.viewHeight());
-    }
-
-    if (stateManager_.isPlayerDead()) {
+    if (stateManager_.screen() == ScreenMode::Playing) {
+        if (stateManager_.state() == GameState::TacticalPause &&
+            activeInteractableIndex_ >= 0 &&
+            interactables_[static_cast<size_t>(activeInteractableIndex_)].puzzle) {
+            PuzzleRenderer::render(
+                renderer_.get(),
+                *interactables_[static_cast<size_t>(activeInteractableIndex_)].puzzle,
+                camera_.viewWidth(),
+                camera_.viewHeight());
+        } else if (stateManager_.state() == GameState::UpgradePuzzle &&
+                   activeUpgradeIndex_ >= 0 &&
+                   upgradeStations_[static_cast<size_t>(activeUpgradeIndex_)].puzzle) {
+            PuzzleRenderer::render(
+                renderer_.get(),
+                *upgradeStations_[static_cast<size_t>(activeUpgradeIndex_)].puzzle,
+                camera_.viewWidth(),
+                camera_.viewHeight());
+        }
+    } else if (stateManager_.screen() == ScreenMode::Paused) {
+        MenuRenderer::renderPauseMenu(
+            renderer_.get(), camera_.viewWidth(), camera_.viewHeight(), menuSelection_);
+    } else if (stateManager_.screen() == ScreenMode::LevelComplete) {
+        MenuRenderer::renderLevelComplete(
+            renderer_.get(), camera_.viewWidth(), camera_.viewHeight(), currentLevel_, false);
+    } else if (stateManager_.screen() == ScreenMode::CampaignComplete) {
+        MenuRenderer::renderLevelComplete(
+            renderer_.get(), camera_.viewWidth(), camera_.viewHeight(), currentLevel_, true);
+    } else if (stateManager_.isPlayerDead()) {
         renderDeathOverlay();
     }
 
     SDL_RenderPresent(renderer_.get());
+}
+
+void Game::renderExtraction(float camX, float camY) {
+    const int ts = tileMap_.tileSize();
+    const bool ready = allObjectivesComplete();
+    SDL_Rect ext{
+        static_cast<int>(std::lround(static_cast<float>(tileMap_.extractionTileX() * ts) - camX)) + 4,
+        static_cast<int>(std::lround(static_cast<float>(tileMap_.extractionTileY() * ts) - camY)) + 4,
+        ts - 8,
+        ts - 8
+    };
+    if (ready) {
+        SDL_SetRenderDrawColor(renderer_.get(), 65, 225, 130, 175);
+        SDL_RenderFillRect(renderer_.get(), &ext);
+        SDL_SetRenderDrawColor(renderer_.get(), 200, 255, 220, 255);
+        SDL_RenderDrawRect(renderer_.get(), &ext);
+        BitmapFont::drawText(renderer_.get(), "EXIT", ext.x + 6, ext.y - 14, 1,
+                             SDL_Color{120, 255, 175, 255});
+    } else {
+        SDL_SetRenderDrawColor(renderer_.get(), 140, 145, 160, 130);
+        SDL_RenderDrawRect(renderer_.get(), &ext);
+        BitmapFont::drawText(renderer_.get(), "EXT", ext.x + 8, ext.y + 14, 1,
+                             SDL_Color{140, 145, 160, 180});
+    }
 }
 
 void Game::renderInteractables(float camX, float camY) {
@@ -822,9 +1011,48 @@ void Game::renderHud() {
                                 ? static_cast<float>(p.ammo) / static_cast<float>(p.maxAmmo)
                                 : 0.0f;
 
-    drawHudBar(renderer_.get(), 16, 16, 220, 16, maxAlert, colorForAlertState(maxState));
-    drawHudBar(renderer_.get(), 16, 42, 220, 16, hpRatio, SDL_Color{75, 210, 115, 255});
-    drawHudBar(renderer_.get(), 16, 68, 220, 14, ammoRatio, SDL_Color{240, 190, 60, 255});
+    drawHudBar(renderer_.get(), 16, 16, 200, 14, maxAlert, colorForAlertState(maxState));
+    BitmapFont::drawText(renderer_.get(), "ALERT", 224, 19, 1, SDL_Color{215, 225, 235, 255});
+
+    drawHudBar(renderer_.get(), 16, 38, 200, 14, hpRatio, SDL_Color{75, 210, 115, 255});
+    BitmapFont::drawText(renderer_.get(),
+                         "HP " + std::to_string(p.health) + "/" + std::to_string(p.maxHealth),
+                         224, 41, 1, SDL_Color{150, 235, 175, 255});
+
+    drawHudBar(renderer_.get(), 16, 60, 200, 12, ammoRatio, SDL_Color{240, 190, 60, 255});
+    BitmapFont::drawText(renderer_.get(),
+                         "AMMO " + std::to_string(p.ammo) + "/" + std::to_string(p.maxAmmo),
+                         224, 62, 1, SDL_Color{245, 210, 110, 255});
+
+    // Current Objective & Level banner (top-right)
+    int solvedObj = 0;
+    int totalObj = 0;
+    countObjectives(solvedObj, totalObj);
+    const std::string objText =
+        (solvedObj >= totalObj)
+            ? "OBJ: REACH GREEN EXIT"
+            : ("OBJ: HACK TERMINALS/ALARMS (" + std::to_string(solvedObj) + "/" + std::to_string(totalObj) + ")");
+    const std::string lvlText = "LVL " + std::to_string(currentLevel_) + ": " + tileMap_.name();
+
+    const int rightX = camera_.viewWidth() - 16;
+    BitmapFont::drawText(renderer_.get(), lvlText,
+                         rightX - BitmapFont::textWidth(lvlText, 1), 16, 1,
+                         SDL_Color{175, 205, 235, 255});
+    BitmapFont::drawText(renderer_.get(), objText,
+                         rightX - BitmapFont::textWidth(objText, 1), 34, 1,
+                         solvedObj >= totalObj ? SDL_Color{110, 245, 160, 255}
+                                               : SDL_Color{255, 220, 110, 255});
+
+    // In-level tutorial banner (Level 1)
+    if (!tileMap_.tutorialText().empty()) {
+        const std::string& tut = tileMap_.tutorialText();
+        const int tutW = BitmapFont::textWidth(tut, 1);
+        SDL_Rect tutBg{(camera_.viewWidth() - tutW) / 2 - 12, camera_.viewHeight() - 34, tutW + 24, 22};
+        SDL_SetRenderDrawColor(renderer_.get(), 12, 16, 22, 200);
+        SDL_RenderFillRect(renderer_.get(), &tutBg);
+        BitmapFont::drawText(renderer_.get(), tut, tutBg.x + 12, tutBg.y + 7, 1,
+                             SDL_Color{200, 225, 240, 255});
+    }
 }
 
 void Game::renderDeathOverlay() {

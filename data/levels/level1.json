@@ -7,6 +7,11 @@
     "x": 2,
     "y": 2
   },
+  "extraction": {
+    "x": 33,
+    "y": 21
+  },
+  "tutorialText": "WASD: MOVE  |  MOUSE: AIM/SHOOT  |  E: HACK/UPGRADE  |  ESC: PAUSE",
   "combat": {
     "playerMaxHealth": 100,
     "playerStartAmmo": 24,

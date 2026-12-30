@@ -89,6 +89,7 @@ add_executable(neurostrike
     src/main.cpp
     src/core/Game.cpp
     src/ui/PuzzleRenderer.cpp
+    src/ui/MenuRenderer.cpp
 )
 target_include_directories(neurostrike PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
