@@ -46,7 +46,9 @@ Run the game:
 ./build/neurostrike
 ```
 
-## Controls (Milestone 2)
+## Controls (Milestone 3)
 - **Move:** `W` `A` `S` `D` or Arrow Keys
+- **Aim & Shoot:** Mouse cursor + Left Click
+- **Restart (when eliminated):** `R`
 - **Debug Overlay (A* paths & sound radius):** `F1`
 - **Quit:** `Esc` or close window

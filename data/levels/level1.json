@@ -7,6 +7,32 @@
     "x": 2,
     "y": 2
   },
+  "combat": {
+    "playerMaxHealth": 100,
+    "playerStartAmmo": 24,
+    "playerMaxAmmo": 36,
+    "playerBulletDamage": 35,
+    "playerBulletSpeed": 620.0,
+    "playerFireCooldown": 0.20,
+    "guardMaxHealth": 70,
+    "guardBulletDamage": 15,
+    "guardBulletSpeed": 380.0,
+    "guardFireCooldown": 0.85,
+    "waveSize": 2,
+    "waveInterval": 8.0,
+    "maxWaves": 2,
+    "waveSpawns": [
+      { "x": 33, "y": 2 },
+      { "x": 33, "y": 21 }
+    ]
+  },
+  "pickups": [
+    { "type": "ammo", "x": 5, "y": 6, "amount": 12 },
+    { "type": "health", "x": 15, "y": 4, "amount": 35 },
+    { "type": "ammo", "x": 25, "y": 7, "amount": 12 },
+    { "type": "health", "x": 10, "y": 17, "amount": 35 },
+    { "type": "ammo", "x": 24, "y": 18, "amount": 12 }
+  ],
   "guards": [
     {
       "speed": 100.0,

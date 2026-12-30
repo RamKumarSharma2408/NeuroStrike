@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(NeuroStrike VERSION 0.2.0 LANGUAGES C CXX)
+project(NeuroStrike VERSION 0.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -44,6 +44,17 @@ target_link_libraries(neurostrike_ai PUBLIC
     neurostrike_world
 )
 
+# Pure combat logic (no SDL dependency so unit tests run headless)
+add_library(neurostrike_combat STATIC
+    src/combat/CombatSystem.cpp
+)
+target_include_directories(neurostrike_combat PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(neurostrike_combat PUBLIC
+    neurostrike_ai
+)
+
 # Main game executable
 add_executable(neurostrike
     src/main.cpp
@@ -56,7 +67,7 @@ target_compile_definitions(neurostrike PRIVATE
     NEUROSTRIKE_SOURCE_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
 )
 target_link_libraries(neurostrike PRIVATE
-    neurostrike_ai
+    neurostrike_combat
     $<$<TARGET_EXISTS:SDL2::SDL2main>:SDL2::SDL2main>
     SDL2::SDL2
     SDL2_image::SDL2_image
@@ -84,3 +95,11 @@ target_link_libraries(neurostrike_ai_tests PRIVATE
     neurostrike_ai
 )
 add_test(NAME neurostrike_ai_tests COMMAND neurostrike_ai_tests)
+
+add_executable(neurostrike_combat_tests
+    tests/test_combat.cpp
+)
+target_link_libraries(neurostrike_combat_tests PRIVATE
+    neurostrike_combat
+)
+add_test(NAME neurostrike_combat_tests COMMAND neurostrike_combat_tests)

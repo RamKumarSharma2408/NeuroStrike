@@ -16,13 +16,23 @@ struct GuardSpawnDef {
 };
 
 /**
- * Autonomous stealth guard with A* patrol/investigation, raycast vision,
- * sound detection, and an AlertFSM.
+ * Autonomous stealth/combat guard with A* patrol/chase, raycast vision,
+ * sound detection, AlertFSM, and combat health/firing timers.
  */
 class Guard {
 public:
-    void init(const GuardSpawnDef& def, int tileSize);
+    void init(const GuardSpawnDef& def, int tileSize, int maxHealth = 70);
     void update(float dt, const NS_TileGrid& grid, Vec2 playerCenter, float playerSoundRadius);
+
+    void takeDamage(int amount);
+    void forceCombat(Vec2 targetPlayerCenter);
+    bool isAlive() const { return health_ > 0; }
+    int health() const { return health_; }
+    int maxHealth() const { return maxHealth_; }
+    bool hitFlashActive() const { return hitFlashTimer_ > 0.0f; }
+
+    bool canFire() const { return fireCooldown_ <= 0.0f; }
+    void resetFireCooldown(float cooldown) { fireCooldown_ = cooldown; }
 
     Vec2 center() const { return Vec2{rect_.x + rect_.w * 0.5f, rect_.y + rect_.h * 0.5f}; }
     NS_RectF rect() const { return rect_; }
@@ -43,6 +53,11 @@ private:
     float baseSpeed_ = 105.0f;
     float visionRange_ = 260.0f;
     float halfFovRad_ = 0.610865f;  // 35 deg
+
+    int health_ = 70;
+    int maxHealth_ = 70;
+    float hitFlashTimer_ = 0.0f;
+    float fireCooldown_ = 0.4f;
 
     std::vector<Vec2> patrolWorld_;
     size_t patrolIndex_ = 0;

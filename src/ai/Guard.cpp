@@ -18,7 +18,7 @@ float normalizeAngle(float angle) {
 
 }  // namespace
 
-void Guard::init(const GuardSpawnDef& def, int tileSize) {
+void Guard::init(const GuardSpawnDef& def, int tileSize, int maxHealth) {
     const float ts = static_cast<float>(tileSize);
     rect_.w = ts * 0.58f;
     rect_.h = ts * 0.58f;
@@ -26,6 +26,10 @@ void Guard::init(const GuardSpawnDef& def, int tileSize) {
     baseSpeed_ = def.speed;
     visionRange_ = def.visionRange;
     halfFovRad_ = (def.visionFovDeg * 0.5f) * (kPi / 180.0f);
+    maxHealth_ = std::max(1, maxHealth);
+    health_ = maxHealth_;
+    hitFlashTimer_ = 0.0f;
+    fireCooldown_ = 0.35f;
 
     patrolWorld_.clear();
     for (const Vec2& tile : def.patrolTiles) {
@@ -44,7 +48,25 @@ void Guard::init(const GuardSpawnDef& def, int tileSize) {
     repathTimer_ = 0.0f;
 }
 
+void Guard::takeDamage(int amount) {
+    if (amount <= 0) {
+        return;
+    }
+    health_ = std::max(0, health_ - amount);
+    hitFlashTimer_ = 0.12f;
+}
+
+void Guard::forceCombat(Vec2 targetPlayerCenter) {
+    fsm_.forceCombat();
+    lastKnownPlayer_ = targetPlayerCenter;
+    hasInvestigateTarget_ = true;
+    repathTimer_ = 0.0f;
+}
+
 void Guard::update(float dt, const NS_TileGrid& grid, Vec2 playerCenter, float playerSoundRadius) {
+    hitFlashTimer_ = std::max(0.0f, hitFlashTimer_ - dt);
+    fireCooldown_ = std::max(0.0f, fireCooldown_ - dt);
+
     const Vec2 pos = center();
     const bool seesPlayer =
         ns_is_in_vision_cone(&grid, pos.x, pos.y, facingRad_, halfFovRad_, visionRange_,

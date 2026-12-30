@@ -1,7 +1,9 @@
 #pragma once
 
 #include "ai/Guard.hpp"
+#include "combat/CombatSystem.hpp"
 #include "core/Camera.hpp"
+#include "core/GameStateManager.hpp"
 #include "core/SdlDeleters.hpp"
 #include "world/TileMap.hpp"
 
@@ -11,7 +13,7 @@
 namespace neurostrike {
 
 /**
- * Owns the SDL window, renderer, camera, 60 FPS game loop, and Milestone 2 stealth AI.
+ * Owns the SDL window, renderer, camera, 60 FPS game loop, stealth AI, and combat.
  */
 class Game {
 public:
@@ -19,12 +21,14 @@ public:
     void run();
 
 private:
+    void resetLevel();
     void handleEvents();
     void update(float dt);
     void render();
-    void renderVisionCone(const Guard& guard);
-    void renderAlertMeter();
-    void renderDebugOverlay();
+    void renderVisionCone(const Guard& guard, float camX, float camY);
+    void renderHud();
+    void renderDeathOverlay();
+    void renderDebugOverlay(float camX, float camY);
 
     bool running_ = false;
     bool sdlInitialized_ = false;
@@ -34,10 +38,16 @@ private:
     RendererPtr renderer_;
     Camera camera_{1280, 720};
     TileMap tileMap_;
+    GameStateManager stateManager_;
+    CombatSystem combat_;
 
     NS_RectF playerRect_{0.0f, 0.0f, 28.0f, 28.0f};
     float playerSpeed_ = 220.0f;
     float playerSoundRadius_ = 0.0f;
+    float gunshotSoundTimer_ = 0.0f;
+    float screenShakeTimer_ = 0.0f;
+    float screenShakeIntensity_ = 0.0f;
+    Vec2 aimDir_{1.0f, 0.0f};
 
     std::vector<Guard> guards_;
 };

@@ -55,6 +55,21 @@ void drawCircleOutline(SDL_Renderer* renderer, float cx, float cy, float radius,
     }
 }
 
+void drawHudBar(SDL_Renderer* renderer, int x, int y, int w, int h, float ratio, SDL_Color fillCol) {
+    SDL_Rect bg{x - 2, y - 2, w + 4, h + 4};
+    SDL_SetRenderDrawColor(renderer, 12, 14, 18, 210);
+    SDL_RenderFillRect(renderer, &bg);
+    SDL_SetRenderDrawColor(renderer, 180, 190, 205, 220);
+    SDL_RenderDrawRect(renderer, &bg);
+
+    const int fillW = static_cast<int>(std::lround(static_cast<float>(w) * std::clamp(ratio, 0.0f, 1.0f)));
+    if (fillW > 0) {
+        SDL_Rect fill{x, y, fillW, h};
+        SDL_SetRenderDrawColor(renderer, fillCol.r, fillCol.g, fillCol.b, 240);
+        SDL_RenderFillRect(renderer, &fill);
+    }
+}
+
 }  // namespace
 
 bool Game::init(const std::string& levelPath, std::string& outError) {
@@ -76,7 +91,7 @@ bool Game::init(const std::string& levelPath, std::string& outError) {
     camera_ = Camera{winW, winH};
 
     window_.reset(SDL_CreateWindow(
-        "NeuroStrike - Milestone 2 (Stealth AI)",
+        "NeuroStrike - Milestone 3 (Arcade Combat)",
         SDL_WINDOWPOS_CENTERED,
         SDL_WINDOWPOS_CENTERED,
         winW,
@@ -97,6 +112,12 @@ bool Game::init(const std::string& levelPath, std::string& outError) {
     }
     SDL_SetRenderDrawBlendMode(renderer_.get(), SDL_BLENDMODE_BLEND);
 
+    resetLevel();
+    running_ = true;
+    return true;
+}
+
+void Game::resetLevel() {
     const float ts = static_cast<float>(tileMap_.tileSize());
     playerRect_.w = ts * 0.58f;
     playerRect_.h = ts * 0.58f;
@@ -104,19 +125,26 @@ bool Game::init(const std::string& levelPath, std::string& outError) {
     playerRect_.y = static_cast<float>(tileMap_.spawnTileY()) * ts + (ts - playerRect_.h) * 0.5f;
 
     guards_.clear();
+    const int guardHp = tileMap_.combatConfig().guardMaxHealth;
     for (const auto& spawn : tileMap_.guardSpawns()) {
         Guard guard;
-        guard.init(spawn, tileMap_.tileSize());
+        guard.init(spawn, tileMap_.tileSize(), guardHp);
         guards_.push_back(std::move(guard));
     }
 
+    combat_.init(tileMap_.combatConfig(), tileMap_.pickupDefs(), tileMap_.tileSize());
+    stateManager_.reset();
+
+    gunshotSoundTimer_ = 0.0f;
+    screenShakeTimer_ = 0.0f;
+    screenShakeIntensity_ = 0.0f;
+
+    const int worldW = tileMap_.width() * tileMap_.tileSize();
+    const int worldH = tileMap_.height() * tileMap_.tileSize();
     camera_.follow(playerRect_.x + playerRect_.w * 0.5f,
                    playerRect_.y + playerRect_.h * 0.5f,
                    worldW,
                    worldH);
-
-    running_ = true;
-    return true;
 }
 
 void Game::run() {
@@ -152,12 +180,21 @@ void Game::handleEvents() {
                 running_ = false;
             } else if (event.key.keysym.sym == SDLK_F1 && event.key.repeat == 0) {
                 debugOverlay_ = !debugOverlay_;
+            } else if (event.key.keysym.sym == SDLK_r && stateManager_.isPlayerDead()) {
+                resetLevel();
             }
         }
     }
 }
 
 void Game::update(float dt) {
+    if (stateManager_.isPlayerDead()) {
+        return;
+    }
+
+    screenShakeTimer_ = std::max(0.0f, screenShakeTimer_ - dt);
+    gunshotSoundTimer_ = std::max(0.0f, gunshotSoundTimer_ - dt);
+
     const Uint8* keys = SDL_GetKeyboardState(nullptr);
     float moveX = 0.0f;
     float moveY = 0.0f;
@@ -179,14 +216,53 @@ void Game::update(float dt) {
     const NS_TileGrid grid = tileMap_.gridView();
     playerRect_ = ns_move_with_wall_slide(&grid, playerRect_, dx, dy);
 
-    // Moving emits footsteps; standing still is silent.
-    playerSoundRadius_ = isMoving ? 155.0f : 0.0f;
-
     const Vec2 playerCenter{playerRect_.x + playerRect_.w * 0.5f,
                             playerRect_.y + playerRect_.h * 0.5f};
 
+    // Mouse aiming in world coordinates
+    int mouseX = 0;
+    int mouseY = 0;
+    const Uint32 mouseButtons = SDL_GetMouseState(&mouseX, &mouseY);
+    const float aimX = (static_cast<float>(mouseX) + camera_.x()) - playerCenter.x;
+    const float aimY = (static_cast<float>(mouseY) + camera_.y()) - playerCenter.y;
+    const float aimLen = std::sqrt(aimX * aimX + aimY * aimY);
+    if (aimLen > 1e-4f) {
+        aimDir_ = Vec2{aimX / aimLen, aimY / aimLen};
+    }
+
+    if ((mouseButtons & SDL_BUTTON(SDL_BUTTON_LEFT)) != 0) {
+        if (combat_.tryPlayerFire(playerCenter, aimDir_)) {
+            gunshotSoundTimer_ = 0.25f;
+            screenShakeTimer_ = std::max(screenShakeTimer_, 0.05f);
+            screenShakeIntensity_ = std::max(screenShakeIntensity_, 2.0f);
+        }
+    }
+
+    playerSoundRadius_ = (gunshotSoundTimer_ > 0.0f) ? 340.0f : (isMoving ? 155.0f : 0.0f);
+
+    bool anyCombat = false;
     for (auto& guard : guards_) {
         guard.update(dt, grid, playerCenter, playerSoundRadius_);
+        if (guard.alertState() == AlertState::Combat) {
+            anyCombat = true;
+        }
+    }
+
+    stateManager_.setState(anyCombat ? GameState::Combat : GameState::Explore);
+
+    const CombatStepEvents events = combat_.update(
+        dt, grid, playerRect_, playerCenter, guards_, stateManager_.state() == GameState::Combat);
+
+    if (events.playerHit) {
+        screenShakeTimer_ = 0.16f;
+        screenShakeIntensity_ = 6.0f;
+    } else if (events.guardHit) {
+        screenShakeTimer_ = std::max(screenShakeTimer_, 0.07f);
+        screenShakeIntensity_ = std::max(screenShakeIntensity_, 2.5f);
+    }
+
+    if (!combat_.player().isAlive()) {
+        stateManager_.setPlayerDead(true);
     }
 
     const int worldW = tileMap_.width() * tileMap_.tileSize();
@@ -198,9 +274,17 @@ void Game::render() {
     SDL_SetRenderDrawColor(renderer_.get(), 18, 22, 28, 255);
     SDL_RenderClear(renderer_.get());
 
+    float shakeX = 0.0f;
+    float shakeY = 0.0f;
+    if (screenShakeTimer_ > 0.0f) {
+        const float phase = screenShakeTimer_ * 90.0f;
+        shakeX = std::sin(phase) * screenShakeIntensity_;
+        shakeY = std::cos(phase * 1.3f) * screenShakeIntensity_;
+    }
+
     const int ts = tileMap_.tileSize();
-    const float camX = camera_.x();
-    const float camY = camera_.y();
+    const float camX = camera_.x() + shakeX;
+    const float camY = camera_.y() + shakeY;
 
     const int startTx = std::max(0, static_cast<int>(std::floor(camX / static_cast<float>(ts))));
     const int endTx = std::min(tileMap_.width() - 1,
@@ -234,16 +318,47 @@ void Game::render() {
     }
 
     for (const auto& guard : guards_) {
-        renderVisionCone(guard);
+        renderVisionCone(guard, camX, camY);
+    }
+
+    // Pickups
+    for (const auto& p : combat_.pickups()) {
+        if (!p.active) {
+            continue;
+        }
+        SDL_Rect pr{
+            static_cast<int>(std::lround(p.rect.x - camX)),
+            static_cast<int>(std::lround(p.rect.y - camY)),
+            static_cast<int>(std::lround(p.rect.w)),
+            static_cast<int>(std::lround(p.rect.h))
+        };
+        if (p.type == PickupType::Health) {
+            SDL_SetRenderDrawColor(renderer_.get(), 70, 200, 110, 255);
+            SDL_RenderFillRect(renderer_.get(), &pr);
+            SDL_SetRenderDrawColor(renderer_.get(), 245, 255, 245, 255);
+            SDL_Rect hBar{pr.x + 4, pr.y + pr.h / 2 - 2, pr.w - 8, 4};
+            SDL_Rect vBar{pr.x + pr.w / 2 - 2, pr.y + 4, 4, pr.h - 8};
+            SDL_RenderFillRect(renderer_.get(), &hBar);
+            SDL_RenderFillRect(renderer_.get(), &vBar);
+        } else {
+            SDL_SetRenderDrawColor(renderer_.get(), 235, 180, 50, 255);
+            SDL_RenderFillRect(renderer_.get(), &pr);
+            SDL_SetRenderDrawColor(renderer_.get(), 45, 35, 15, 255);
+            SDL_Rect stripe{pr.x + 3, pr.y + pr.h / 2 - 2, pr.w - 6, 4};
+            SDL_RenderFillRect(renderer_.get(), &stripe);
+        }
     }
 
     if (debugOverlay_) {
-        renderDebugOverlay();
+        renderDebugOverlay(camX, camY);
     }
 
+    // Guards
     for (const auto& guard : guards_) {
         const NS_RectF gr = guard.rect();
-        const SDL_Color col = colorForAlertState(guard.alertState());
+        const SDL_Color col = guard.hitFlashActive()
+                                  ? SDL_Color{255, 255, 255, 255}
+                                  : colorForAlertState(guard.alertState());
         SDL_Rect guardDraw{
             static_cast<int>(std::lround(gr.x - camX)),
             static_cast<int>(std::lround(gr.y - camY)),
@@ -253,7 +368,18 @@ void Game::render() {
         SDL_SetRenderDrawColor(renderer_.get(), col.r, col.g, col.b, 255);
         SDL_RenderFillRect(renderer_.get(), &guardDraw);
 
-        // Facing indicator line
+        // Guard health bar when damaged
+        if (guard.health() < guard.maxHealth()) {
+            const float hpRatio = static_cast<float>(guard.health()) / static_cast<float>(guard.maxHealth());
+            SDL_Rect hpBg{guardDraw.x, guardDraw.y - 7, guardDraw.w, 4};
+            SDL_SetRenderDrawColor(renderer_.get(), 20, 20, 20, 220);
+            SDL_RenderFillRect(renderer_.get(), &hpBg);
+            SDL_Rect hpFill{guardDraw.x, guardDraw.y - 7,
+                            static_cast<int>(std::lround(static_cast<float>(guardDraw.w) * hpRatio)), 4};
+            SDL_SetRenderDrawColor(renderer_.get(), 235, 70, 70, 255);
+            SDL_RenderFillRect(renderer_.get(), &hpFill);
+        }
+
         const Vec2 gc = guard.center();
         const float sx = gc.x - camX;
         const float sy = gc.y - camY;
@@ -265,21 +391,65 @@ void Game::render() {
                             sy + std::sin(guard.facingRad()) * 18.0f);
     }
 
+    // Projectiles
+    for (const auto& proj : combat_.projectiles()) {
+        SDL_Rect bullet{
+            static_cast<int>(std::lround(proj.pos.x - camX)) - 3,
+            static_cast<int>(std::lround(proj.pos.y - camY)) - 3,
+            6,
+            6
+        };
+        if (proj.fromPlayer) {
+            SDL_SetRenderDrawColor(renderer_.get(), 130, 245, 255, 255);
+        } else {
+            SDL_SetRenderDrawColor(renderer_.get(), 255, 95, 75, 255);
+        }
+        SDL_RenderFillRect(renderer_.get(), &bullet);
+    }
+
+    // Player + aim line + muzzle flash
+    const auto& pStats = combat_.player();
     SDL_Rect playerDraw{
         static_cast<int>(std::lround(playerRect_.x - camX)),
         static_cast<int>(std::lround(playerRect_.y - camY)),
         static_cast<int>(std::lround(playerRect_.w)),
         static_cast<int>(std::lround(playerRect_.h))
     };
-    SDL_SetRenderDrawColor(renderer_.get(), 64, 214, 152, 255);
+    if (pStats.hitFlashTimer > 0.0f) {
+        SDL_SetRenderDrawColor(renderer_.get(), 255, 90, 90, 255);
+    } else {
+        SDL_SetRenderDrawColor(renderer_.get(), 64, 214, 152, 255);
+    }
     SDL_RenderFillRect(renderer_.get(), &playerDraw);
 
-    renderAlertMeter();
+    const float px = playerRect_.x + playerRect_.w * 0.5f - camX;
+    const float py = playerRect_.y + playerRect_.h * 0.5f - camY;
+    SDL_SetRenderDrawColor(renderer_.get(), 220, 245, 235, 190);
+    SDL_RenderDrawLineF(renderer_.get(), px, py, px + aimDir_.x * 24.0f, py + aimDir_.y * 24.0f);
+
+    if (pStats.muzzleFlashTimer > 0.0f) {
+        const float mx = px + pStats.muzzleDir.x * 20.0f;
+        const float my = py + pStats.muzzleDir.y * 20.0f;
+        SDL_Rect flash{
+            static_cast<int>(std::lround(mx)) - 5,
+            static_cast<int>(std::lround(my)) - 5,
+            10,
+            10
+        };
+        SDL_SetRenderDrawColor(renderer_.get(), 255, 240, 130, 245);
+        SDL_RenderFillRect(renderer_.get(), &flash);
+    }
+
+    renderHud();
+
+    if (stateManager_.isPlayerDead()) {
+        renderDeathOverlay();
+    }
 
     SDL_RenderPresent(renderer_.get());
 }
 
-void Game::renderVisionCone(const Guard& guard) {
+void Game::renderVisionCone(const Guard& guard, float camX, float camY) {
     constexpr int kRayCount = 32;
     std::array<NS_PointF, kRayCount> pts{};
     const NS_TileGrid grid = tileMap_.gridView();
@@ -296,9 +466,6 @@ void Game::renderVisionCone(const Guard& guard) {
     const SDL_Color col = colorForAlertState(guard.alertState());
     const SDL_Color fillCol{col.r, col.g, col.b, 70};
 
-    const float camX = camera_.x();
-    const float camY = camera_.y();
-
     std::array<SDL_Vertex, (kRayCount - 1) * 3> verts{};
     const SDL_FPoint originScreen{origin.x - camX, origin.y - camY};
 
@@ -312,7 +479,7 @@ void Game::renderVisionCone(const Guard& guard) {
     SDL_RenderGeometry(renderer_.get(), nullptr, verts.data(), static_cast<int>(verts.size()), nullptr, 0);
 }
 
-void Game::renderAlertMeter() {
+void Game::renderHud() {
     float maxAlert = 0.0f;
     AlertState maxState = AlertState::Idle;
     for (const auto& guard : guards_) {
@@ -322,38 +489,47 @@ void Game::renderAlertMeter() {
         }
     }
 
-    const SDL_Color col = colorForAlertState(maxState);
-    constexpr int kBarX = 16;
-    constexpr int kBarY = 16;
-    constexpr int kBarW = 220;
-    constexpr int kBarH = 18;
+    const auto& p = combat_.player();
+    const float hpRatio = static_cast<float>(p.health) / static_cast<float>(p.maxHealth);
+    const float ammoRatio = (p.maxAmmo > 0)
+                                ? static_cast<float>(p.ammo) / static_cast<float>(p.maxAmmo)
+                                : 0.0f;
 
-    SDL_Rect bg{kBarX - 2, kBarY - 2, kBarW + 4, kBarH + 4};
-    SDL_SetRenderDrawColor(renderer_.get(), 12, 14, 18, 210);
-    SDL_RenderFillRect(renderer_.get(), &bg);
-
-    SDL_Rect border{kBarX - 2, kBarY - 2, kBarW + 4, kBarH + 4};
-    SDL_SetRenderDrawColor(renderer_.get(), 180, 190, 205, 220);
-    SDL_RenderDrawRect(renderer_.get(), &border);
-
-    const int fillW = static_cast<int>(std::lround(static_cast<float>(kBarW) * std::clamp(maxAlert, 0.0f, 1.0f)));
-    if (fillW > 0) {
-        SDL_Rect fill{kBarX, kBarY, fillW, kBarH};
-        SDL_SetRenderDrawColor(renderer_.get(), col.r, col.g, col.b, 240);
-        SDL_RenderFillRect(renderer_.get(), &fill);
-    }
-
-    // State indicator pip next to the meter
-    SDL_Rect pip{kBarX + kBarW + 10, kBarY, kBarH, kBarH};
-    SDL_SetRenderDrawColor(renderer_.get(), col.r, col.g, col.b, 255);
-    SDL_RenderFillRect(renderer_.get(), &pip);
+    // Alert bar
+    drawHudBar(renderer_.get(), 16, 16, 220, 16, maxAlert, colorForAlertState(maxState));
+    // Health bar
+    drawHudBar(renderer_.get(), 16, 42, 220, 16, hpRatio, SDL_Color{75, 210, 115, 255});
+    // Ammo bar
+    drawHudBar(renderer_.get(), 16, 68, 220, 14, ammoRatio, SDL_Color{240, 190, 60, 255});
 }
 
-void Game::renderDebugOverlay() {
-    const float camX = camera_.x();
-    const float camY = camera_.y();
+void Game::renderDeathOverlay() {
+    const int w = camera_.viewWidth();
+    const int h = camera_.viewHeight();
 
-    // Player sound radius
+    SDL_Rect dim{0, 0, w, h};
+    SDL_SetRenderDrawColor(renderer_.get(), 10, 8, 12, 180);
+    SDL_RenderFillRect(renderer_.get(), &dim);
+
+    const int boxW = 360;
+    const int boxH = 140;
+    SDL_Rect box{(w - boxW) / 2, (h - boxH) / 2, boxW, boxH};
+    SDL_SetRenderDrawColor(renderer_.get(), 32, 18, 22, 240);
+    SDL_RenderFillRect(renderer_.get(), &box);
+    SDL_SetRenderDrawColor(renderer_.get(), 235, 70, 70, 255);
+    SDL_RenderDrawRect(renderer_.get(), &box);
+
+    // Simple placeholder banner: red "eliminated" bar + green "Press R" restart prompt bar
+    SDL_Rect titleBar{box.x + 40, box.y + 32, boxW - 80, 24};
+    SDL_SetRenderDrawColor(renderer_.get(), 220, 65, 65, 255);
+    SDL_RenderFillRect(renderer_.get(), &titleBar);
+
+    SDL_Rect restartBtn{box.x + 90, box.y + 82, boxW - 180, 28};
+    SDL_SetRenderDrawColor(renderer_.get(), 70, 200, 130, 255);
+    SDL_RenderFillRect(renderer_.get(), &restartBtn);
+}
+
+void Game::renderDebugOverlay(float camX, float camY) {
     if (playerSoundRadius_ > 0.0f) {
         SDL_SetRenderDrawColor(renderer_.get(), 100, 230, 255, 180);
         drawCircleOutline(renderer_.get(),
@@ -363,7 +539,6 @@ void Game::renderDebugOverlay() {
                           36);
     }
 
-    // Guard A* paths
     for (const auto& guard : guards_) {
         const auto& path = guard.currentPath();
         if (path.empty()) {

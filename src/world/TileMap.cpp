@@ -86,6 +86,42 @@ bool TileMap::loadFromFile(const std::string& path, std::string& outError) {
         }
     }
 
+    combatConfig_ = CombatConfig{};
+    if (root.contains("combat") && root.at("combat").is_object()) {
+        const auto& c = root.at("combat");
+        combatConfig_.playerMaxHealth = c.value("playerMaxHealth", combatConfig_.playerMaxHealth);
+        combatConfig_.playerStartAmmo = c.value("playerStartAmmo", combatConfig_.playerStartAmmo);
+        combatConfig_.playerMaxAmmo = c.value("playerMaxAmmo", combatConfig_.playerMaxAmmo);
+        combatConfig_.playerBulletDamage = c.value("playerBulletDamage", combatConfig_.playerBulletDamage);
+        combatConfig_.playerBulletSpeed = c.value("playerBulletSpeed", combatConfig_.playerBulletSpeed);
+        combatConfig_.playerFireCooldown = c.value("playerFireCooldown", combatConfig_.playerFireCooldown);
+        combatConfig_.guardMaxHealth = c.value("guardMaxHealth", combatConfig_.guardMaxHealth);
+        combatConfig_.guardBulletDamage = c.value("guardBulletDamage", combatConfig_.guardBulletDamage);
+        combatConfig_.guardBulletSpeed = c.value("guardBulletSpeed", combatConfig_.guardBulletSpeed);
+        combatConfig_.guardFireCooldown = c.value("guardFireCooldown", combatConfig_.guardFireCooldown);
+        combatConfig_.waveSize = c.value("waveSize", combatConfig_.waveSize);
+        combatConfig_.waveInterval = c.value("waveInterval", combatConfig_.waveInterval);
+        combatConfig_.maxWaves = c.value("maxWaves", combatConfig_.maxWaves);
+        if (c.contains("waveSpawns") && c.at("waveSpawns").is_array()) {
+            for (const auto& ws : c.at("waveSpawns")) {
+                combatConfig_.waveSpawns.push_back(Vec2{ws.value("x", 1.0f), ws.value("y", 1.0f)});
+            }
+        }
+    }
+
+    pickupDefs_.clear();
+    if (root.contains("pickups") && root.at("pickups").is_array()) {
+        for (const auto& p : root.at("pickups")) {
+            PickupDef def;
+            const std::string typeStr = p.value("type", "ammo");
+            def.type = (typeStr == "health") ? PickupType::Health : PickupType::Ammo;
+            def.tileX = p.value("x", 1);
+            def.tileY = p.value("y", 1);
+            def.amount = p.value("amount", (def.type == PickupType::Health) ? 30 : 12);
+            pickupDefs_.push_back(def);
+        }
+    }
+
     return true;
 }
 
