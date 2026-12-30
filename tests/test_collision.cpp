@@ -63,9 +63,10 @@ void testJsonTileMapLoad() {
     const std::string levelPath = std::string(NEUROSTRIKE_SOURCE_DATA_DIR) + "/levels/level1.json";
     const bool ok = map.loadFromFile(levelPath, error);
     assert(ok && error.empty());
-    assert(map.width() == 20);
-    assert(map.height() == 14);
+    assert(map.width() == 36);
+    assert(map.height() == 24);
     assert(map.tileSize() == 48);
+    assert(map.guardSpawns().size() == 4);
     // Border tile (0,0) is a wall, spawn tile should be walkable floor.
     assert(map.tileAt(0, 0) == 1);
     assert(map.tileAt(map.spawnTileX(), map.spawnTileY()) == 0);

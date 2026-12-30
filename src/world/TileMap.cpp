@@ -68,6 +68,24 @@ bool TileMap::loadFromFile(const std::string& path, std::string& outError) {
         spawnTileY_ = 1;
     }
 
+    guardSpawns_.clear();
+    if (root.contains("guards") && root.at("guards").is_array()) {
+        for (const auto& g : root.at("guards")) {
+            GuardSpawnDef def;
+            def.speed = g.value("speed", 105.0f);
+            def.visionRange = g.value("visionRange", 260.0f);
+            def.visionFovDeg = g.value("visionFovDeg", 70.0f);
+            if (g.contains("patrol") && g.at("patrol").is_array()) {
+                for (const auto& wp : g.at("patrol")) {
+                    def.patrolTiles.push_back(Vec2{wp.value("x", 1.0f), wp.value("y", 1.0f)});
+                }
+            }
+            if (!def.patrolTiles.empty()) {
+                guardSpawns_.push_back(std::move(def));
+            }
+        }
+    }
+
     return true;
 }
 

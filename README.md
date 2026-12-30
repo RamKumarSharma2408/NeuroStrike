@@ -46,6 +46,7 @@ Run the game:
 ./build/neurostrike
 ```
 
-## Controls (Milestone 1)
+## Controls (Milestone 2)
 - **Move:** `W` `A` `S` `D` or Arrow Keys
+- **Debug Overlay (A* paths & sound radius):** `F1`
 - **Quit:** `Esc` or close window

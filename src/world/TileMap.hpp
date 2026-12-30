@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ai/Guard.hpp"
 #include "world/collision.h"
 
 #include <string>
@@ -8,7 +9,7 @@
 namespace neurostrike {
 
 /**
- * Loads and stores a 2D tile-based level from JSON.
+ * Loads and stores a 2D tile-based level and guard patrol definitions from JSON.
  */
 class TileMap {
 public:
@@ -20,6 +21,7 @@ public:
     int tileSize() const { return tileSize_; }
     int spawnTileX() const { return spawnTileX_; }
     int spawnTileY() const { return spawnTileY_; }
+    const std::vector<GuardSpawnDef>& guardSpawns() const { return guardSpawns_; }
 
     int tileAt(int tx, int ty) const;
     NS_TileGrid gridView() const;
@@ -32,6 +34,7 @@ private:
     int spawnTileX_ = 1;
     int spawnTileY_ = 1;
     std::vector<int> tiles_;
+    std::vector<GuardSpawnDef> guardSpawns_;
 };
 
 }  // namespace neurostrike
