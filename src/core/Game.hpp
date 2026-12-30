@@ -5,6 +5,7 @@
 #include "core/Camera.hpp"
 #include "core/GameStateManager.hpp"
 #include "core/SdlDeleters.hpp"
+#include "persistence/SaveManager.hpp"
 #include "puzzle/MissionPuzzleFactory.hpp"
 #include "world/TileMap.hpp"
 
@@ -20,8 +21,14 @@ struct WorldInteractable {
     std::unique_ptr<Puzzle> puzzle;
 };
 
+struct WorldUpgradeStation {
+    UpgradeStationDef def;
+    bool unlocked = false;
+    std::unique_ptr<Puzzle> puzzle;
+};
+
 /**
- * Owns the SDL window, renderer, camera, 60 FPS loop, stealth AI, combat, and mission puzzles.
+ * Owns the SDL window, renderer, camera, 60 FPS loop, stealth AI, combat, puzzles, and saves.
  */
 class Game {
 public:
@@ -31,9 +38,10 @@ public:
 private:
     void resetLevel();
     void handleEvents();
-    void handlePuzzleEvent(const SDL_Event& event);
+    void handlePuzzleEvent(const SDL_Event& event, Puzzle& activePuzzle);
     void tryInteract();
     int findNearbyInteractable() const;
+    int findNearbyUpgradeStation() const;
     void update(float dt);
     void render();
     void renderVisionCone(const Guard& guard, float camX, float camY);
@@ -53,9 +61,14 @@ private:
     GameStateManager stateManager_;
     CombatSystem combat_;
     MissionPuzzleFactory puzzleFactory_;
+    SaveData saveData_;
+    std::string savePath_ = "data/saves/save.json";
 
     std::vector<WorldInteractable> interactables_;
     int activeInteractableIndex_ = -1;
+
+    std::vector<WorldUpgradeStation> upgradeStations_;
+    int activeUpgradeIndex_ = -1;
 
     NS_RectF playerRect_{0.0f, 0.0f, 28.0f, 28.0f};
     float playerSpeed_ = 220.0f;

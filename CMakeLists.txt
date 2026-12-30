@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(NeuroStrike VERSION 0.4.0 LANGUAGES C CXX)
+project(NeuroStrike VERSION 0.5.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -23,12 +23,26 @@ add_library(neurostrike_puzzle STATIC
     src/puzzle/WireMatchPuzzle.cpp
     src/puzzle/CircuitReroutePuzzle.cpp
     src/puzzle/PatternSyncPuzzle.cpp
+    src/puzzle/ArithmeticPuzzle.cpp
+    src/puzzle/CipherPuzzle.cpp
+    src/puzzle/LogicGridPuzzle.cpp
     src/puzzle/MissionPuzzleFactory.cpp
 )
 target_include_directories(neurostrike_puzzle PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 target_link_libraries(neurostrike_puzzle PUBLIC
+    nlohmann_json::nlohmann_json
+)
+
+# Pure persistence logic (no SDL dependency)
+add_library(neurostrike_persistence STATIC
+    src/persistence/SaveManager.cpp
+)
+target_include_directories(neurostrike_persistence PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(neurostrike_persistence PUBLIC
     nlohmann_json::nlohmann_json
 )
 
@@ -85,6 +99,7 @@ target_compile_definitions(neurostrike PRIVATE
 target_link_libraries(neurostrike PRIVATE
     neurostrike_combat
     neurostrike_puzzle
+    neurostrike_persistence
     $<$<TARGET_EXISTS:SDL2::SDL2main>:SDL2::SDL2main>
     SDL2::SDL2
     SDL2_image::SDL2_image
@@ -131,3 +146,16 @@ target_link_libraries(neurostrike_puzzle_tests PRIVATE
     neurostrike_puzzle
 )
 add_test(NAME neurostrike_puzzle_tests COMMAND neurostrike_puzzle_tests)
+
+add_executable(neurostrike_upgrade_tests
+    tests/test_upgrades_save.cpp
+)
+target_compile_definitions(neurostrike_upgrade_tests PRIVATE
+    NEUROSTRIKE_SOURCE_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
+)
+target_link_libraries(neurostrike_upgrade_tests PRIVATE
+    neurostrike_puzzle
+    neurostrike_persistence
+    neurostrike_combat
+)
+add_test(NAME neurostrike_upgrade_tests COMMAND neurostrike_upgrade_tests)

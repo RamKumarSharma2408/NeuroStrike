@@ -1,4 +1,6 @@
 #include "puzzle/MissionPuzzleFactory.hpp"
+#include "puzzle/ArithmeticPuzzle.hpp"
+#include "puzzle/CipherPuzzle.hpp"
 #include "puzzle/CircuitReroutePuzzle.hpp"
 #include "puzzle/PatternSyncPuzzle.hpp"
 #include "puzzle/WireMatchPuzzle.hpp"
@@ -44,6 +46,15 @@ bool MissionPuzzleFactory::loadConfig(const std::string& path, std::string& outE
     return true;
 }
 
+bool MissionPuzzleFactory::loadLogicGridBank(const std::string& path, std::string& outError) {
+    LogicGridPuzzle loader;
+    if (!loader.loadBank(path, outError)) {
+        return false;
+    }
+    logicBank_ = loader.bank();
+    return true;
+}
+
 std::unique_ptr<Puzzle> MissionPuzzleFactory::create(MissionPuzzleType type) const {
     switch (type) {
         case MissionPuzzleType::WireMatch: {
@@ -59,6 +70,15 @@ std::unique_ptr<Puzzle> MissionPuzzleFactory::create(MissionPuzzleType type) con
         case MissionPuzzleType::PatternSync: {
             auto p = std::make_unique<PatternSyncPuzzle>();
             p->configure(config_.syncRequiredHits, config_.syncBarSpeed, config_.syncZoneWidth, config_.syncTimer);
+            return p;
+        }
+        case MissionPuzzleType::Arithmetic:
+            return std::make_unique<ArithmeticPuzzle>();
+        case MissionPuzzleType::Cipher:
+            return std::make_unique<CipherPuzzle>();
+        case MissionPuzzleType::LogicGrid: {
+            auto p = std::make_unique<LogicGridPuzzle>();
+            p->setQuestions(logicBank_);
             return p;
         }
     }

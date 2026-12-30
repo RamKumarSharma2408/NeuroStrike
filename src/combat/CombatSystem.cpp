@@ -72,6 +72,24 @@ void CombatSystem::init(const CombatConfig& config, const std::vector<PickupDef>
 
     waveTimer_ = config_.waveInterval;
     wavesSpawned_ = 0;
+    appliedUpgrades_.clear();
+}
+
+void CombatSystem::applyUpgrade(const std::string& upgradeKey) {
+    if (appliedUpgrades_.find(upgradeKey) != appliedUpgrades_.end()) {
+        return;
+    }
+    appliedUpgrades_.insert(upgradeKey);
+
+    if (upgradeKey == "max_health") {
+        player_.maxHealth += 30;
+        player_.health = std::min(player_.maxHealth, player_.health + 30);
+    } else if (upgradeKey == "ammo_capacity") {
+        player_.maxAmmo += 12;
+        player_.ammo = std::min(player_.maxAmmo, player_.ammo + 12);
+    } else if (upgradeKey == "fire_rate") {
+        config_.playerFireCooldown = std::max(0.08f, config_.playerFireCooldown * 0.75f);
+    }
 }
 
 bool CombatSystem::tryPlayerFire(Vec2 origin, Vec2 aimDir) {

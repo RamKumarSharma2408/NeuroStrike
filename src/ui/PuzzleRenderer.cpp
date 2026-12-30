@@ -1,5 +1,8 @@
 #include "ui/PuzzleRenderer.hpp"
+#include "puzzle/ArithmeticPuzzle.hpp"
+#include "puzzle/CipherPuzzle.hpp"
 #include "puzzle/CircuitReroutePuzzle.hpp"
+#include "puzzle/LogicGridPuzzle.hpp"
 #include "puzzle/PatternSyncPuzzle.hpp"
 #include "puzzle/WireMatchPuzzle.hpp"
 #include "ui/BitmapFont.hpp"
@@ -135,6 +138,41 @@ void renderPatternSync(SDL_Renderer* renderer, const PatternSyncPuzzle& puzzle, 
     BitmapFont::drawText(renderer, stats, barX, barY + 64, 2, SDL_Color{220, 230, 240, 255});
 }
 
+void renderTypedUpgrade(SDL_Renderer* renderer,
+                        const std::string& prompt,
+                        const std::string& typed,
+                        const SDL_Rect& panel) {
+    BitmapFont::drawText(renderer, prompt, panel.x + 28, panel.y + 108, 2, SDL_Color{240, 245, 255, 255});
+
+    SDL_Rect inputBox{panel.x + 28, panel.y + 160, panel.w - 56, 44};
+    SDL_SetRenderDrawColor(renderer, 14, 18, 24, 255);
+    SDL_RenderFillRect(renderer, &inputBox);
+    SDL_SetRenderDrawColor(renderer, 110, 200, 240, 255);
+    SDL_RenderDrawRect(renderer, &inputBox);
+
+    const std::string display = typed.empty() ? "_" : (typed + "_");
+    BitmapFont::drawText(renderer, display, inputBox.x + 14, inputBox.y + 14, 2,
+                         SDL_Color{120, 240, 165, 255});
+}
+
+void renderLogicGrid(SDL_Renderer* renderer, const LogicGridPuzzle& puzzle, const SDL_Rect& panel) {
+    const auto& q = puzzle.currentQuestion();
+    BitmapFont::drawText(renderer, q.clue1, panel.x + 24, panel.y + 92, 1, SDL_Color{205, 220, 235, 255});
+    BitmapFont::drawText(renderer, q.clue2, panel.x + 24, panel.y + 112, 1, SDL_Color{205, 220, 235, 255});
+    BitmapFont::drawText(renderer, q.question, panel.x + 24, panel.y + 140, 1, SDL_Color{255, 225, 110, 255});
+
+    for (int i = 0; i < 4; ++i) {
+        SDL_Rect btn{panel.x + 24, panel.y + 178 + i * 38, panel.w - 48, 32};
+        SDL_SetRenderDrawColor(renderer, 34, 44, 58, 255);
+        SDL_RenderFillRect(renderer, &btn);
+        SDL_SetRenderDrawColor(renderer, 95, 175, 220, 255);
+        SDL_RenderDrawRect(renderer, &btn);
+
+        const std::string label = "[" + std::to_string(i + 1) + "] " + q.options[static_cast<size_t>(i)];
+        BitmapFont::drawText(renderer, label, btn.x + 12, btn.y + 9, 2, SDL_Color{235, 242, 250, 255});
+    }
+}
+
 }  // namespace
 
 SDL_Rect PuzzleRenderer::panelRectFor(const Puzzle& puzzle, int viewW, int viewH) {
@@ -152,6 +190,18 @@ SDL_Rect PuzzleRenderer::panelRectFor(const Puzzle& puzzle, int viewW, int viewH
         case MissionPuzzleType::PatternSync:
             w = PatternSyncPuzzle::kPanelW;
             h = PatternSyncPuzzle::kPanelH;
+            break;
+        case MissionPuzzleType::Arithmetic:
+            w = ArithmeticPuzzle::kPanelW;
+            h = ArithmeticPuzzle::kPanelH;
+            break;
+        case MissionPuzzleType::Cipher:
+            w = CipherPuzzle::kPanelW;
+            h = CipherPuzzle::kPanelH;
+            break;
+        case MissionPuzzleType::LogicGrid:
+            w = LogicGridPuzzle::kPanelW;
+            h = LogicGridPuzzle::kPanelH;
             break;
     }
     return SDL_Rect{(viewW - w) / 2, (viewH - h) / 2, w, h};
@@ -176,7 +226,6 @@ void PuzzleRenderer::render(SDL_Renderer* renderer, const Puzzle& puzzle, int vi
     BitmapFont::drawText(renderer, timerBuf, panel.x + panel.w - 95, panel.y + 18, 2,
                          SDL_Color{255, 210, 90, 255});
 
-    // Timer bar
     const float ratio = (puzzle.totalTime() > 0.0f)
                             ? std::clamp(puzzle.remainingTime() / puzzle.totalTime(), 0.0f, 1.0f)
                             : 0.0f;
@@ -187,7 +236,6 @@ void PuzzleRenderer::render(SDL_Renderer* renderer, const Puzzle& puzzle, int vi
     SDL_SetRenderDrawColor(renderer, ratio > 0.3f ? 80 : 235, ratio > 0.3f ? 210 : 75, 110, 255);
     SDL_RenderFillRect(renderer, &tFill);
 
-    // Instructions (1x scale fits cleanly inside 520px)
     BitmapFont::drawText(renderer, puzzle.instructions(), panel.x + 20, panel.y + 60, 1,
                          SDL_Color{200, 212, 225, 255});
     BitmapFont::drawText(renderer, "ESC: PAUSE (TIMER SAVED)", panel.x + 20, panel.y + panel.h - 24, 1,
@@ -202,6 +250,19 @@ void PuzzleRenderer::render(SDL_Renderer* renderer, const Puzzle& puzzle, int vi
             break;
         case MissionPuzzleType::PatternSync:
             renderPatternSync(renderer, static_cast<const PatternSyncPuzzle&>(puzzle), panel);
+            break;
+        case MissionPuzzleType::Arithmetic: {
+            const auto& ap = static_cast<const ArithmeticPuzzle&>(puzzle);
+            renderTypedUpgrade(renderer, ap.prompt(), ap.typedAnswer(), panel);
+            break;
+        }
+        case MissionPuzzleType::Cipher: {
+            const auto& cp = static_cast<const CipherPuzzle&>(puzzle);
+            renderTypedUpgrade(renderer, cp.prompt(), cp.typedAnswer(), panel);
+            break;
+        }
+        case MissionPuzzleType::LogicGrid:
+            renderLogicGrid(renderer, static_cast<const LogicGridPuzzle&>(puzzle), panel);
             break;
     }
 }

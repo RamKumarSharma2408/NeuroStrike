@@ -1,9 +1,11 @@
 #pragma once
 
+#include "puzzle/LogicGridPuzzle.hpp"
 #include "puzzle/Puzzle.hpp"
 
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace neurostrike {
 
@@ -18,15 +20,17 @@ struct MissionPuzzleConfig {
 };
 
 /**
- * Loads mission puzzle parameters from JSON and instantiates configured puzzles.
+ * Loads mission and upgrade puzzle data from JSON and instantiates configured puzzles.
  */
 class MissionPuzzleFactory {
 public:
     bool loadConfig(const std::string& path, std::string& outError);
+    bool loadLogicGridBank(const std::string& path, std::string& outError);
     std::unique_ptr<Puzzle> create(MissionPuzzleType type) const;
 
 private:
     MissionPuzzleConfig config_;
+    std::vector<LogicGridQuestion> logicBank_;
 };
 
 }  // namespace neurostrike

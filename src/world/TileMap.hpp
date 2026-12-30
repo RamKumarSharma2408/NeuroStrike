@@ -25,6 +25,15 @@ struct InteractableDef {
     int difficulty = 1;
 };
 
+struct UpgradeStationDef {
+    std::string id;
+    std::string upgradeKey;  // "max_health", "ammo_capacity", "fire_rate"
+    int tileX = 1;
+    int tileY = 1;
+    MissionPuzzleType puzzleType = MissionPuzzleType::Arithmetic;
+    int difficulty = 1;
+};
+
 /**
  * Loads and stores a 2D tile-based level, guard patrols, combat tuning, pickups, and interactables.
  */
@@ -42,6 +51,7 @@ public:
     const CombatConfig& combatConfig() const { return combatConfig_; }
     const std::vector<PickupDef>& pickupDefs() const { return pickupDefs_; }
     const std::vector<InteractableDef>& interactableDefs() const { return interactables_; }
+    const std::vector<UpgradeStationDef>& upgradeStationDefs() const { return upgradeStations_; }
 
     int tileAt(int tx, int ty) const;
     void setTileAt(int tx, int ty, int value);
@@ -59,6 +69,7 @@ private:
     CombatConfig combatConfig_;
     std::vector<PickupDef> pickupDefs_;
     std::vector<InteractableDef> interactables_;
+    std::vector<UpgradeStationDef> upgradeStations_;
 };
 
 }  // namespace neurostrike

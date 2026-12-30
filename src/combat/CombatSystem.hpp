@@ -4,6 +4,8 @@
 #include "combat/CombatConfig.hpp"
 #include "world/collision.h"
 
+#include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace neurostrike {
@@ -53,6 +55,7 @@ struct CombatStepEvents {
 class CombatSystem {
 public:
     void init(const CombatConfig& config, const std::vector<PickupDef>& pickups, int tileSize);
+    void applyUpgrade(const std::string& upgradeKey);
 
     bool tryPlayerFire(Vec2 origin, Vec2 aimDir);
     CombatStepEvents update(float dt,
@@ -78,6 +81,7 @@ private:
 
     float waveTimer_ = 0.0f;
     int wavesSpawned_ = 0;
+    std::unordered_set<std::string> appliedUpgrades_;
 };
 
 }  // namespace neurostrike

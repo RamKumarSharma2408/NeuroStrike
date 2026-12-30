@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <unordered_set>
 
 namespace neurostrike {
 
@@ -14,7 +15,10 @@ enum class PuzzleStatus {
 enum class MissionPuzzleType {
     WireMatch,
     CircuitReroute,
-    PatternSync
+    PatternSync,
+    Arithmetic,
+    Cipher,
+    LogicGrid
 };
 
 enum class PuzzleKey {
@@ -23,7 +27,8 @@ enum class PuzzleKey {
     Down,
     Left,
     Right,
-    Action,  // Space / Enter
+    Action,     // Space / Enter
+    Backspace,
     Num1,
     Num2,
     Num3,
@@ -32,9 +37,10 @@ enum class PuzzleKey {
 
 struct PuzzleInput {
     bool clicked = false;
-    int clickX = 0;  // Coordinates relative to puzzle panel top-left (0..panelW, 0..panelH)
+    int clickX = 0;  // Coordinates relative to puzzle panel top-left
     int clickY = 0;
     PuzzleKey key = PuzzleKey::None;
+    char textChar = '\0';  // Printable ASCII character for typed-answer puzzles
 };
 
 /**
@@ -57,6 +63,9 @@ public:
     virtual MissionPuzzleType type() const = 0;
     virtual std::string title() const = 0;
     virtual std::string instructions() const = 0;
+
+    virtual std::string questionId() const { return ""; }
+    virtual void setUsedQuestionIds(const std::unordered_set<std::string>* /*usedIds*/) {}
 };
 
 }  // namespace neurostrike

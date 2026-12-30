@@ -85,6 +85,14 @@ bool Game::init(const std::string& levelPath, std::string& outError) {
         return false;
     }
 
+    const std::string resolvedLogic =
+        resolveDataPath("data/puzzles/upgrade_logic.json", "puzzles/upgrade_logic.json");
+    if (!puzzleFactory_.loadLogicGridBank(resolvedLogic, outError)) {
+        return false;
+    }
+
+    SaveManager::load(savePath_, saveData_);
+
     if (SDL_Init(SDL_INIT_VIDEO) != 0) {
         outError = std::string("SDL_Init failed: ") + SDL_GetError();
         return false;
@@ -98,7 +106,7 @@ bool Game::init(const std::string& levelPath, std::string& outError) {
     camera_ = Camera{winW, winH};
 
     window_.reset(SDL_CreateWindow(
-        "NeuroStrike - Milestone 4 (Mission Puzzles)",
+        "NeuroStrike - Milestone 5 (Upgrades & Save/Load)",
         SDL_WINDOWPOS_CENTERED,
         SDL_WINDOWPOS_CENTERED,
         winW,
@@ -151,9 +159,21 @@ void Game::resetLevel() {
     }
     activeInteractableIndex_ = -1;
 
-    combat_.init(tileMap_.combatConfig(), tileMap_.pickupDefs(), tileMap_.tileSize());
-    stateManager_.reset();
+    upgradeStations_.clear();
+    for (const auto& def : tileMap_.upgradeStationDefs()) {
+        WorldUpgradeStation st;
+        st.def = def;
+        st.unlocked = (saveData_.unlockedUpgrades.find(def.upgradeKey) != saveData_.unlockedUpgrades.end());
+        upgradeStations_.push_back(std::move(st));
+    }
+    activeUpgradeIndex_ = -1;
 
+    combat_.init(tileMap_.combatConfig(), tileMap_.pickupDefs(), tileMap_.tileSize());
+    for (const auto& upg : saveData_.unlockedUpgrades) {
+        combat_.applyUpgrade(upg);
+    }
+
+    stateManager_.reset();
     gunshotSoundTimer_ = 0.0f;
     screenShakeTimer_ = 0.0f;
     screenShakeIntensity_ = 0.0f;
@@ -197,13 +217,23 @@ void Game::handleEvents() {
             continue;
         }
 
-        if (stateManager_.state() == GameState::TacticalPause) {
+        if (stateManager_.state() == GameState::TacticalPause ||
+            stateManager_.state() == GameState::UpgradePuzzle) {
             if (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE) {
-                // Leave puzzle without resetting its remaining timer
                 activeInteractableIndex_ = -1;
+                activeUpgradeIndex_ = -1;
                 stateManager_.setState(GameState::Explore);
-            } else {
-                handlePuzzleEvent(event);
+                continue;
+            }
+
+            if (stateManager_.state() == GameState::TacticalPause &&
+                activeInteractableIndex_ >= 0 &&
+                interactables_[static_cast<size_t>(activeInteractableIndex_)].puzzle) {
+                handlePuzzleEvent(event, *interactables_[static_cast<size_t>(activeInteractableIndex_)].puzzle);
+            } else if (stateManager_.state() == GameState::UpgradePuzzle &&
+                       activeUpgradeIndex_ >= 0 &&
+                       upgradeStations_[static_cast<size_t>(activeUpgradeIndex_)].puzzle) {
+                handlePuzzleEvent(event, *upgradeStations_[static_cast<size_t>(activeUpgradeIndex_)].puzzle);
             }
             continue;
         }
@@ -223,40 +253,46 @@ void Game::handleEvents() {
     }
 }
 
-void Game::handlePuzzleEvent(const SDL_Event& event) {
-    if (activeInteractableIndex_ < 0 ||
-        activeInteractableIndex_ >= static_cast<int>(interactables_.size())) {
-        return;
-    }
-    auto& active = interactables_[static_cast<size_t>(activeInteractableIndex_)];
-    if (!active.puzzle) {
-        return;
-    }
-
+void Game::handlePuzzleEvent(const SDL_Event& event, Puzzle& activePuzzle) {
     PuzzleInput input;
     if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
         const SDL_Rect panel =
-            PuzzleRenderer::panelRectFor(*active.puzzle, camera_.viewWidth(), camera_.viewHeight());
+            PuzzleRenderer::panelRectFor(activePuzzle, camera_.viewWidth(), camera_.viewHeight());
         input.clicked = true;
         input.clickX = event.button.x - panel.x;
         input.clickY = event.button.y - panel.y;
     } else if (event.type == SDL_KEYDOWN && event.key.repeat == 0) {
-        switch (event.key.keysym.sym) {
-            case SDLK_UP: case SDLK_w: input.key = PuzzleKey::Up; break;
-            case SDLK_DOWN: case SDLK_s: input.key = PuzzleKey::Down; break;
-            case SDLK_LEFT: case SDLK_a: input.key = PuzzleKey::Left; break;
-            case SDLK_RIGHT: case SDLK_d: input.key = PuzzleKey::Right; break;
+        const SDL_Keycode sym = event.key.keysym.sym;
+        switch (sym) {
+            case SDLK_UP: input.key = PuzzleKey::Up; break;
+            case SDLK_DOWN: input.key = PuzzleKey::Down; break;
+            case SDLK_LEFT: input.key = PuzzleKey::Left; break;
+            case SDLK_RIGHT: input.key = PuzzleKey::Right; break;
             case SDLK_SPACE: case SDLK_RETURN: input.key = PuzzleKey::Action; break;
-            case SDLK_1: input.key = PuzzleKey::Num1; break;
-            case SDLK_2: input.key = PuzzleKey::Num2; break;
-            case SDLK_3: input.key = PuzzleKey::Num3; break;
-            case SDLK_4: input.key = PuzzleKey::Num4; break;
-            default: break;
+            case SDLK_BACKSPACE: input.key = PuzzleKey::Backspace; break;
+            case SDLK_1: case SDLK_KP_1: input.key = PuzzleKey::Num1; input.textChar = '1'; break;
+            case SDLK_2: case SDLK_KP_2: input.key = PuzzleKey::Num2; input.textChar = '2'; break;
+            case SDLK_3: case SDLK_KP_3: input.key = PuzzleKey::Num3; input.textChar = '3'; break;
+            case SDLK_4: case SDLK_KP_4: input.key = PuzzleKey::Num4; input.textChar = '4'; break;
+            case SDLK_MINUS: case SDLK_KP_MINUS: input.textChar = '-'; break;
+            default: {
+                const SDL_Scancode sc = event.key.keysym.scancode;
+                if (sc >= SDL_SCANCODE_A && sc <= SDL_SCANCODE_Z) {
+                    input.textChar = static_cast<char>('A' + (sc - SDL_SCANCODE_A));
+                } else if (sc >= SDL_SCANCODE_1 && sc <= SDL_SCANCODE_9) {
+                    input.textChar = static_cast<char>('1' + (sc - SDL_SCANCODE_1));
+                } else if (sc == SDL_SCANCODE_0 || sc == SDL_SCANCODE_KP_0) {
+                    input.textChar = '0';
+                } else if (sc >= SDL_SCANCODE_KP_1 && sc <= SDL_SCANCODE_KP_9) {
+                    input.textChar = static_cast<char>('1' + (sc - SDL_SCANCODE_KP_1));
+                }
+                break;
+            }
         }
     }
 
-    if (input.clicked || input.key != PuzzleKey::None) {
-        active.puzzle->handleInput(input);
+    if (input.clicked || input.key != PuzzleKey::None || input.textChar != '\0') {
+        activePuzzle.handleInput(input);
     }
 }
 
@@ -285,19 +321,55 @@ int Game::findNearbyInteractable() const {
     return bestIdx;
 }
 
+int Game::findNearbyUpgradeStation() const {
+    const float ts = static_cast<float>(tileMap_.tileSize());
+    const float px = playerRect_.x + playerRect_.w * 0.5f;
+    const float py = playerRect_.y + playerRect_.h * 0.5f;
+    const float maxDistSq = (ts * 1.65f) * (ts * 1.65f);
+
+    int bestIdx = -1;
+    float bestDistSq = maxDistSq;
+    for (size_t i = 0; i < upgradeStations_.size(); ++i) {
+        if (upgradeStations_[i].unlocked) {
+            continue;
+        }
+        const float ix = (static_cast<float>(upgradeStations_[i].def.tileX) + 0.5f) * ts;
+        const float iy = (static_cast<float>(upgradeStations_[i].def.tileY) + 0.5f) * ts;
+        const float dx = ix - px;
+        const float dy = iy - py;
+        const float d2 = dx * dx + dy * dy;
+        if (d2 <= bestDistSq) {
+            bestDistSq = d2;
+            bestIdx = static_cast<int>(i);
+        }
+    }
+    return bestIdx;
+}
+
 void Game::tryInteract() {
     const int idx = findNearbyInteractable();
-    if (idx < 0) {
+    if (idx >= 0) {
+        auto& item = interactables_[static_cast<size_t>(idx)];
+        if (!item.puzzle) {
+            item.puzzle = puzzleFactory_.create(item.def.puzzleType);
+            item.puzzle->start(item.def.difficulty);
+        }
+        activeInteractableIndex_ = idx;
+        stateManager_.setState(GameState::TacticalPause);
         return;
     }
 
-    auto& item = interactables_[static_cast<size_t>(idx)];
-    if (!item.puzzle) {
-        item.puzzle = puzzleFactory_.create(item.def.puzzleType);
-        item.puzzle->start(item.def.difficulty);
+    const int upgIdx = findNearbyUpgradeStation();
+    if (upgIdx >= 0) {
+        auto& st = upgradeStations_[static_cast<size_t>(upgIdx)];
+        if (!st.puzzle) {
+            st.puzzle = puzzleFactory_.create(st.def.puzzleType);
+            st.puzzle->setUsedQuestionIds(&saveData_.usedQuestionIds);
+            st.puzzle->start(st.def.difficulty);
+        }
+        activeUpgradeIndex_ = upgIdx;
+        stateManager_.setState(GameState::UpgradePuzzle);
     }
-    activeInteractableIndex_ = idx;
-    stateManager_.setState(GameState::TacticalPause);
 }
 
 void Game::update(float dt) {
@@ -321,7 +393,6 @@ void Game::update(float dt) {
                     activeInteractableIndex_ = -1;
                     stateManager_.setState(GameState::Explore);
                 } else if (st == PuzzleStatus::Lost || st == PuzzleStatus::TimedOut) {
-                    // Alarm triggers: guards enter Combat
                     const Vec2 playerCenter{playerRect_.x + playerRect_.w * 0.5f,
                                             playerRect_.y + playerRect_.h * 0.5f};
                     for (auto& g : guards_) {
@@ -330,6 +401,32 @@ void Game::update(float dt) {
                     item.puzzle.reset();
                     activeInteractableIndex_ = -1;
                     stateManager_.setState(GameState::Combat);
+                }
+            }
+        }
+        return;
+    }
+
+    if (stateManager_.state() == GameState::UpgradePuzzle) {
+        if (activeUpgradeIndex_ >= 0 &&
+            activeUpgradeIndex_ < static_cast<int>(upgradeStations_.size())) {
+            auto& st = upgradeStations_[static_cast<size_t>(activeUpgradeIndex_)];
+            if (st.puzzle) {
+                st.puzzle->update(dt);
+                const PuzzleStatus status = st.puzzle->status();
+                if (status != PuzzleStatus::InProgress) {
+                    if (!st.puzzle->questionId().empty()) {
+                        saveData_.usedQuestionIds.insert(st.puzzle->questionId());
+                    }
+                    if (status == PuzzleStatus::Won) {
+                        st.unlocked = true;
+                        saveData_.unlockedUpgrades.insert(st.def.upgradeKey);
+                        combat_.applyUpgrade(st.def.upgradeKey);
+                    }
+                    SaveManager::save(savePath_, saveData_);
+                    st.puzzle.reset();
+                    activeUpgradeIndex_ = -1;
+                    stateManager_.setState(GameState::Explore);
                 }
             }
         }
@@ -419,7 +516,9 @@ void Game::render() {
 
     float shakeX = 0.0f;
     float shakeY = 0.0f;
-    if (screenShakeTimer_ > 0.0f && stateManager_.state() != GameState::TacticalPause) {
+    const bool worldFrozen = (stateManager_.state() == GameState::TacticalPause ||
+                              stateManager_.state() == GameState::UpgradePuzzle);
+    if (screenShakeTimer_ > 0.0f && !worldFrozen) {
         const float phase = screenShakeTimer_ * 90.0f;
         shakeX = std::sin(phase) * screenShakeIntensity_;
         shakeY = std::cos(phase * 1.3f) * screenShakeIntensity_;
@@ -584,11 +683,18 @@ void Game::render() {
 
     if (stateManager_.state() == GameState::TacticalPause &&
         activeInteractableIndex_ >= 0 &&
-        activeInteractableIndex_ < static_cast<int>(interactables_.size()) &&
         interactables_[static_cast<size_t>(activeInteractableIndex_)].puzzle) {
         PuzzleRenderer::render(
             renderer_.get(),
             *interactables_[static_cast<size_t>(activeInteractableIndex_)].puzzle,
+            camera_.viewWidth(),
+            camera_.viewHeight());
+    } else if (stateManager_.state() == GameState::UpgradePuzzle &&
+               activeUpgradeIndex_ >= 0 &&
+               upgradeStations_[static_cast<size_t>(activeUpgradeIndex_)].puzzle) {
+        PuzzleRenderer::render(
+            renderer_.get(),
+            *upgradeStations_[static_cast<size_t>(activeUpgradeIndex_)].puzzle,
             camera_.viewWidth(),
             camera_.viewHeight());
     }
@@ -603,6 +709,7 @@ void Game::render() {
 void Game::renderInteractables(float camX, float camY) {
     const int ts = tileMap_.tileSize();
     const int nearbyIdx = findNearbyInteractable();
+    const int nearbyUpgIdx = findNearbyUpgradeStation();
 
     for (size_t i = 0; i < interactables_.size(); ++i) {
         const auto& item = interactables_[i];
@@ -635,9 +742,36 @@ void Game::renderInteractables(float camX, float camY) {
         SDL_SetRenderDrawColor(renderer_.get(), 235, 245, 255, 220);
         SDL_RenderDrawRect(renderer_.get(), &r);
 
-        if (static_cast<int>(i) == nearbyIdx && stateManager_.state() != GameState::TacticalPause) {
+        if (static_cast<int>(i) == nearbyIdx && stateManager_.state() != GameState::TacticalPause &&
+            stateManager_.state() != GameState::UpgradePuzzle) {
             BitmapFont::drawText(renderer_.get(), "[E] HACK", r.x - 10, r.y - 16, 1,
                                  SDL_Color{255, 235, 120, 255});
+        }
+    }
+
+    for (size_t i = 0; i < upgradeStations_.size(); ++i) {
+        const auto& st = upgradeStations_[i];
+        SDL_Rect r{
+            static_cast<int>(std::lround(static_cast<float>(st.def.tileX * ts) - camX)) + 8,
+            static_cast<int>(std::lround(static_cast<float>(st.def.tileY * ts) - camY)) + 8,
+            ts - 16,
+            ts - 16
+        };
+        if (st.unlocked) {
+            SDL_SetRenderDrawColor(renderer_.get(), 65, 165, 105, 180);
+            SDL_RenderFillRect(renderer_.get(), &r);
+            continue;
+        }
+        SDL_SetRenderDrawColor(renderer_.get(), 175, 95, 235, 255);
+        SDL_RenderFillRect(renderer_.get(), &r);
+        SDL_SetRenderDrawColor(renderer_.get(), 245, 225, 255, 240);
+        SDL_RenderDrawRect(renderer_.get(), &r);
+
+        if (static_cast<int>(i) == nearbyUpgIdx && nearbyIdx < 0 &&
+            stateManager_.state() != GameState::TacticalPause &&
+            stateManager_.state() != GameState::UpgradePuzzle) {
+            BitmapFont::drawText(renderer_.get(), "[E] UPGRADE", r.x - 18, r.y - 16, 1,
+                                 SDL_Color{225, 175, 255, 255});
         }
     }
 }

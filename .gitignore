@@ -46,3 +46,4 @@ secrets/
 # Local save files
 data/saves/
 *.save.json
+save.json

@@ -38,6 +38,11 @@
     { "id": "term_comms", "kind": "terminal", "x": 15, "y": 7, "puzzle": "circuit_reroute", "difficulty": 1 },
     { "id": "alarm_main", "kind": "alarm_panel", "x": 22, "y": 12, "puzzle": "pattern_sync", "difficulty": 1 }
   ],
+  "upgradeStations": [
+    { "id": "upg_health", "upgrade": "max_health", "x": 3, "y": 6, "puzzle": "arithmetic", "difficulty": 1 },
+    { "id": "upg_ammo", "upgrade": "ammo_capacity", "x": 14, "y": 2, "puzzle": "cipher", "difficulty": 1 },
+    { "id": "upg_firerate", "upgrade": "fire_rate", "x": 22, "y": 18, "puzzle": "logic_grid", "difficulty": 2 }
+  ],
   "guards": [
     {
       "speed": 100.0,

@@ -152,6 +152,27 @@ bool TileMap::loadFromFile(const std::string& path, std::string& outError) {
         }
     }
 
+    upgradeStations_.clear();
+    if (root.contains("upgradeStations") && root.at("upgradeStations").is_array()) {
+        for (const auto& st : root.at("upgradeStations")) {
+            UpgradeStationDef def;
+            def.id = st.value("id", "upg");
+            def.upgradeKey = st.value("upgrade", "max_health");
+            def.tileX = st.value("x", 1);
+            def.tileY = st.value("y", 1);
+            def.difficulty = st.value("difficulty", 1);
+            const std::string puzzleStr = st.value("puzzle", "arithmetic");
+            if (puzzleStr == "cipher") {
+                def.puzzleType = MissionPuzzleType::Cipher;
+            } else if (puzzleStr == "logic_grid") {
+                def.puzzleType = MissionPuzzleType::LogicGrid;
+            } else {
+                def.puzzleType = MissionPuzzleType::Arithmetic;
+            }
+            upgradeStations_.push_back(std::move(def));
+        }
+    }
+
     return true;
 }
 

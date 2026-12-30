@@ -1,0 +1,58 @@
+{
+  "questions": [
+    {
+      "id": "logic_1",
+      "difficulty": 1,
+      "clue1": "RED WIRE IS LEFT OF BLUE. GREEN IS RIGHT OF BLUE.",
+      "clue2": "YELLOW IS NOT AT EITHER END.",
+      "question": "WHICH WIRE IS FIRST ON THE LEFT?",
+      "options": ["RED", "BLUE", "GREEN", "YELLOW"],
+      "correctIndex": 0
+    },
+    {
+      "id": "logic_2",
+      "difficulty": 1,
+      "clue1": "UNIT A PATROLS FLOOR 1. UNIT B IS ABOVE UNIT C.",
+      "clue2": "ONLY FLOORS 1, 2, 3 EXIST.",
+      "question": "WHICH FLOOR DOES UNIT B PATROL?",
+      "options": ["FLOOR 1", "FLOOR 2", "FLOOR 3", "NONE"],
+      "correctIndex": 2
+    },
+    {
+      "id": "logic_3",
+      "difficulty": 2,
+      "clue1": "DOOR 2 OPENS BEFORE DOOR 1. DOOR 3 OPENS AFTER DOOR 1.",
+      "clue2": "DOOR 4 OPENS FIRST.",
+      "question": "WHICH DOOR OPENS LAST?",
+      "options": ["DOOR 1", "DOOR 2", "DOOR 3", "DOOR 4"],
+      "correctIndex": 2
+    },
+    {
+      "id": "logic_4",
+      "difficulty": 2,
+      "clue1": "CODE DIGITS ARE 2, 5, 8. 5 IS NOT NEXT TO 2.",
+      "clue2": "8 IS IN THE MIDDLE.",
+      "question": "WHICH DIGIT IS LAST IF 2 IS FIRST?",
+      "options": ["2", "5", "8", "INVALID"],
+      "correctIndex": 1
+    },
+    {
+      "id": "logic_5",
+      "difficulty": 3,
+      "clue1": "ALPHA IS FASTER THAN BRAVO. DELTA IS SLOWER THAN BRAVO.",
+      "clue2": "CHARLIE IS FASTER THAN ALPHA.",
+      "question": "WHO IS SECOND FASTEST?",
+      "options": ["ALPHA", "BRAVO", "CHARLIE", "DELTA"],
+      "correctIndex": 0
+    },
+    {
+      "id": "logic_6",
+      "difficulty": 3,
+      "clue1": "ONLY ONE KEY OPENS VAULT X. KEY 1 AND KEY 2 ARE BOTH FALSE.",
+      "clue2": "KEY 3 IS FALSE IF KEY 4 IS TRUE.",
+      "question": "WHICH KEY OPENS VAULT X IF KEY 3 IS TRUE?",
+      "options": ["KEY 1", "KEY 2", "KEY 3", "KEY 4"],
+      "correctIndex": 2
+    }
+  ]
+}
