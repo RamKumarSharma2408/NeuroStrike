@@ -122,6 +122,36 @@ bool TileMap::loadFromFile(const std::string& path, std::string& outError) {
         }
     }
 
+    interactables_.clear();
+    if (root.contains("interactables") && root.at("interactables").is_array()) {
+        for (const auto& item : root.at("interactables")) {
+            InteractableDef def;
+            def.id = item.value("id", "obj");
+            const std::string kindStr = item.value("kind", "terminal");
+            if (kindStr == "door") {
+                def.kind = InteractableKind::Door;
+            } else if (kindStr == "alarm_panel") {
+                def.kind = InteractableKind::AlarmPanel;
+            } else {
+                def.kind = InteractableKind::Terminal;
+            }
+
+            const std::string puzzleStr = item.value("puzzle", "wire_match");
+            if (puzzleStr == "circuit_reroute") {
+                def.puzzleType = MissionPuzzleType::CircuitReroute;
+            } else if (puzzleStr == "pattern_sync") {
+                def.puzzleType = MissionPuzzleType::PatternSync;
+            } else {
+                def.puzzleType = MissionPuzzleType::WireMatch;
+            }
+
+            def.tileX = item.value("x", 1);
+            def.tileY = item.value("y", 1);
+            def.difficulty = item.value("difficulty", 1);
+            interactables_.push_back(std::move(def));
+        }
+    }
+
     return true;
 }
 
@@ -130,6 +160,13 @@ int TileMap::tileAt(int tx, int ty) const {
         return 1;
     }
     return tiles_[static_cast<size_t>(ty) * static_cast<size_t>(width_) + static_cast<size_t>(tx)];
+}
+
+void TileMap::setTileAt(int tx, int ty, int value) {
+    if (tx < 0 || ty < 0 || tx >= width_ || ty >= height_) {
+        return;
+    }
+    tiles_[static_cast<size_t>(ty) * static_cast<size_t>(width_) + static_cast<size_t>(tx)] = value;
 }
 
 NS_TileGrid TileMap::gridView() const {

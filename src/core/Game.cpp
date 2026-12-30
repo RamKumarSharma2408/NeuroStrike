@@ -1,5 +1,7 @@
 #include "core/Game.hpp"
 #include "ai/los.h"
+#include "ui/BitmapFont.hpp"
+#include "ui/PuzzleRenderer.hpp"
 
 #include <SDL.h>
 #include <algorithm>
@@ -11,13 +13,12 @@ namespace neurostrike {
 
 namespace {
 
-std::string resolveLevelPath(const std::string& requested) {
+std::string resolveDataPath(const std::string& requested, const std::string& subPath) {
     if (std::filesystem::exists(requested)) {
         return requested;
     }
 #ifdef NEUROSTRIKE_SOURCE_DATA_DIR
-    std::filesystem::path fallback =
-        std::filesystem::path(NEUROSTRIKE_SOURCE_DATA_DIR) / "levels" / "level1.json";
+    std::filesystem::path fallback = std::filesystem::path(NEUROSTRIKE_SOURCE_DATA_DIR) / subPath;
     if (std::filesystem::exists(fallback)) {
         return fallback.string();
     }
@@ -73,8 +74,14 @@ void drawHudBar(SDL_Renderer* renderer, int x, int y, int w, int h, float ratio,
 }  // namespace
 
 bool Game::init(const std::string& levelPath, std::string& outError) {
-    const std::string resolvedPath = resolveLevelPath(levelPath);
-    if (!tileMap_.loadFromFile(resolvedPath, outError)) {
+    const std::string resolvedLevel = resolveDataPath(levelPath, "levels/level1.json");
+    if (!tileMap_.loadFromFile(resolvedLevel, outError)) {
+        return false;
+    }
+
+    const std::string resolvedPuzzles =
+        resolveDataPath("data/puzzles/mission_puzzles.json", "puzzles/mission_puzzles.json");
+    if (!puzzleFactory_.loadConfig(resolvedPuzzles, outError)) {
         return false;
     }
 
@@ -91,7 +98,7 @@ bool Game::init(const std::string& levelPath, std::string& outError) {
     camera_ = Camera{winW, winH};
 
     window_.reset(SDL_CreateWindow(
-        "NeuroStrike - Milestone 3 (Arcade Combat)",
+        "NeuroStrike - Milestone 4 (Mission Puzzles)",
         SDL_WINDOWPOS_CENTERED,
         SDL_WINDOWPOS_CENTERED,
         winW,
@@ -131,6 +138,18 @@ void Game::resetLevel() {
         guard.init(spawn, tileMap_.tileSize(), guardHp);
         guards_.push_back(std::move(guard));
     }
+
+    interactables_.clear();
+    for (const auto& def : tileMap_.interactableDefs()) {
+        WorldInteractable item;
+        item.def = def;
+        item.solved = false;
+        if (def.kind == InteractableKind::Door) {
+            tileMap_.setTileAt(def.tileX, def.tileY, 1);
+        }
+        interactables_.push_back(std::move(item));
+    }
+    activeInteractableIndex_ = -1;
 
     combat_.init(tileMap_.combatConfig(), tileMap_.pickupDefs(), tileMap_.tileSize());
     stateManager_.reset();
@@ -175,11 +194,28 @@ void Game::handleEvents() {
     while (SDL_PollEvent(&event)) {
         if (event.type == SDL_QUIT) {
             running_ = false;
-        } else if (event.type == SDL_KEYDOWN) {
+            continue;
+        }
+
+        if (stateManager_.state() == GameState::TacticalPause) {
+            if (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE) {
+                // Leave puzzle without resetting its remaining timer
+                activeInteractableIndex_ = -1;
+                stateManager_.setState(GameState::Explore);
+            } else {
+                handlePuzzleEvent(event);
+            }
+            continue;
+        }
+
+        if (event.type == SDL_KEYDOWN) {
             if (event.key.keysym.sym == SDLK_ESCAPE) {
                 running_ = false;
             } else if (event.key.keysym.sym == SDLK_F1 && event.key.repeat == 0) {
                 debugOverlay_ = !debugOverlay_;
+            } else if (event.key.keysym.sym == SDLK_e && event.key.repeat == 0 &&
+                       !stateManager_.isPlayerDead()) {
+                tryInteract();
             } else if (event.key.keysym.sym == SDLK_r && stateManager_.isPlayerDead()) {
                 resetLevel();
             }
@@ -187,8 +223,116 @@ void Game::handleEvents() {
     }
 }
 
+void Game::handlePuzzleEvent(const SDL_Event& event) {
+    if (activeInteractableIndex_ < 0 ||
+        activeInteractableIndex_ >= static_cast<int>(interactables_.size())) {
+        return;
+    }
+    auto& active = interactables_[static_cast<size_t>(activeInteractableIndex_)];
+    if (!active.puzzle) {
+        return;
+    }
+
+    PuzzleInput input;
+    if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_LEFT) {
+        const SDL_Rect panel =
+            PuzzleRenderer::panelRectFor(*active.puzzle, camera_.viewWidth(), camera_.viewHeight());
+        input.clicked = true;
+        input.clickX = event.button.x - panel.x;
+        input.clickY = event.button.y - panel.y;
+    } else if (event.type == SDL_KEYDOWN && event.key.repeat == 0) {
+        switch (event.key.keysym.sym) {
+            case SDLK_UP: case SDLK_w: input.key = PuzzleKey::Up; break;
+            case SDLK_DOWN: case SDLK_s: input.key = PuzzleKey::Down; break;
+            case SDLK_LEFT: case SDLK_a: input.key = PuzzleKey::Left; break;
+            case SDLK_RIGHT: case SDLK_d: input.key = PuzzleKey::Right; break;
+            case SDLK_SPACE: case SDLK_RETURN: input.key = PuzzleKey::Action; break;
+            case SDLK_1: input.key = PuzzleKey::Num1; break;
+            case SDLK_2: input.key = PuzzleKey::Num2; break;
+            case SDLK_3: input.key = PuzzleKey::Num3; break;
+            case SDLK_4: input.key = PuzzleKey::Num4; break;
+            default: break;
+        }
+    }
+
+    if (input.clicked || input.key != PuzzleKey::None) {
+        active.puzzle->handleInput(input);
+    }
+}
+
+int Game::findNearbyInteractable() const {
+    const float ts = static_cast<float>(tileMap_.tileSize());
+    const float px = playerRect_.x + playerRect_.w * 0.5f;
+    const float py = playerRect_.y + playerRect_.h * 0.5f;
+    const float maxDistSq = (ts * 1.65f) * (ts * 1.65f);
+
+    int bestIdx = -1;
+    float bestDistSq = maxDistSq;
+    for (size_t i = 0; i < interactables_.size(); ++i) {
+        if (interactables_[i].solved) {
+            continue;
+        }
+        const float ix = (static_cast<float>(interactables_[i].def.tileX) + 0.5f) * ts;
+        const float iy = (static_cast<float>(interactables_[i].def.tileY) + 0.5f) * ts;
+        const float dx = ix - px;
+        const float dy = iy - py;
+        const float d2 = dx * dx + dy * dy;
+        if (d2 <= bestDistSq) {
+            bestDistSq = d2;
+            bestIdx = static_cast<int>(i);
+        }
+    }
+    return bestIdx;
+}
+
+void Game::tryInteract() {
+    const int idx = findNearbyInteractable();
+    if (idx < 0) {
+        return;
+    }
+
+    auto& item = interactables_[static_cast<size_t>(idx)];
+    if (!item.puzzle) {
+        item.puzzle = puzzleFactory_.create(item.def.puzzleType);
+        item.puzzle->start(item.def.difficulty);
+    }
+    activeInteractableIndex_ = idx;
+    stateManager_.setState(GameState::TacticalPause);
+}
+
 void Game::update(float dt) {
     if (stateManager_.isPlayerDead()) {
+        return;
+    }
+
+    if (stateManager_.state() == GameState::TacticalPause) {
+        if (activeInteractableIndex_ >= 0 &&
+            activeInteractableIndex_ < static_cast<int>(interactables_.size())) {
+            auto& item = interactables_[static_cast<size_t>(activeInteractableIndex_)];
+            if (item.puzzle) {
+                item.puzzle->update(dt);
+                const PuzzleStatus st = item.puzzle->status();
+                if (st == PuzzleStatus::Won) {
+                    item.solved = true;
+                    if (item.def.kind == InteractableKind::Door) {
+                        tileMap_.setTileAt(item.def.tileX, item.def.tileY, 0);
+                    }
+                    item.puzzle.reset();
+                    activeInteractableIndex_ = -1;
+                    stateManager_.setState(GameState::Explore);
+                } else if (st == PuzzleStatus::Lost || st == PuzzleStatus::TimedOut) {
+                    // Alarm triggers: guards enter Combat
+                    const Vec2 playerCenter{playerRect_.x + playerRect_.w * 0.5f,
+                                            playerRect_.y + playerRect_.h * 0.5f};
+                    for (auto& g : guards_) {
+                        g.forceCombat(playerCenter);
+                    }
+                    item.puzzle.reset();
+                    activeInteractableIndex_ = -1;
+                    stateManager_.setState(GameState::Combat);
+                }
+            }
+        }
         return;
     }
 
@@ -219,7 +363,6 @@ void Game::update(float dt) {
     const Vec2 playerCenter{playerRect_.x + playerRect_.w * 0.5f,
                             playerRect_.y + playerRect_.h * 0.5f};
 
-    // Mouse aiming in world coordinates
     int mouseX = 0;
     int mouseY = 0;
     const Uint32 mouseButtons = SDL_GetMouseState(&mouseX, &mouseY);
@@ -276,7 +419,7 @@ void Game::render() {
 
     float shakeX = 0.0f;
     float shakeY = 0.0f;
-    if (screenShakeTimer_ > 0.0f) {
+    if (screenShakeTimer_ > 0.0f && stateManager_.state() != GameState::TacticalPause) {
         const float phase = screenShakeTimer_ * 90.0f;
         shakeX = std::sin(phase) * screenShakeIntensity_;
         shakeY = std::cos(phase * 1.3f) * screenShakeIntensity_;
@@ -317,11 +460,12 @@ void Game::render() {
         }
     }
 
+    renderInteractables(camX, camY);
+
     for (const auto& guard : guards_) {
         renderVisionCone(guard, camX, camY);
     }
 
-    // Pickups
     for (const auto& p : combat_.pickups()) {
         if (!p.active) {
             continue;
@@ -353,7 +497,6 @@ void Game::render() {
         renderDebugOverlay(camX, camY);
     }
 
-    // Guards
     for (const auto& guard : guards_) {
         const NS_RectF gr = guard.rect();
         const SDL_Color col = guard.hitFlashActive()
@@ -368,7 +511,6 @@ void Game::render() {
         SDL_SetRenderDrawColor(renderer_.get(), col.r, col.g, col.b, 255);
         SDL_RenderFillRect(renderer_.get(), &guardDraw);
 
-        // Guard health bar when damaged
         if (guard.health() < guard.maxHealth()) {
             const float hpRatio = static_cast<float>(guard.health()) / static_cast<float>(guard.maxHealth());
             SDL_Rect hpBg{guardDraw.x, guardDraw.y - 7, guardDraw.w, 4};
@@ -391,7 +533,6 @@ void Game::render() {
                             sy + std::sin(guard.facingRad()) * 18.0f);
     }
 
-    // Projectiles
     for (const auto& proj : combat_.projectiles()) {
         SDL_Rect bullet{
             static_cast<int>(std::lround(proj.pos.x - camX)) - 3,
@@ -407,7 +548,6 @@ void Game::render() {
         SDL_RenderFillRect(renderer_.get(), &bullet);
     }
 
-    // Player + aim line + muzzle flash
     const auto& pStats = combat_.player();
     SDL_Rect playerDraw{
         static_cast<int>(std::lround(playerRect_.x - camX)),
@@ -442,11 +582,64 @@ void Game::render() {
 
     renderHud();
 
+    if (stateManager_.state() == GameState::TacticalPause &&
+        activeInteractableIndex_ >= 0 &&
+        activeInteractableIndex_ < static_cast<int>(interactables_.size()) &&
+        interactables_[static_cast<size_t>(activeInteractableIndex_)].puzzle) {
+        PuzzleRenderer::render(
+            renderer_.get(),
+            *interactables_[static_cast<size_t>(activeInteractableIndex_)].puzzle,
+            camera_.viewWidth(),
+            camera_.viewHeight());
+    }
+
     if (stateManager_.isPlayerDead()) {
         renderDeathOverlay();
     }
 
     SDL_RenderPresent(renderer_.get());
+}
+
+void Game::renderInteractables(float camX, float camY) {
+    const int ts = tileMap_.tileSize();
+    const int nearbyIdx = findNearbyInteractable();
+
+    for (size_t i = 0; i < interactables_.size(); ++i) {
+        const auto& item = interactables_[i];
+        SDL_Rect r{
+            static_cast<int>(std::lround(static_cast<float>(item.def.tileX * ts) - camX)) + 6,
+            static_cast<int>(std::lround(static_cast<float>(item.def.tileY * ts) - camY)) + 6,
+            ts - 12,
+            ts - 12
+        };
+
+        if (item.solved) {
+            if (item.def.kind == InteractableKind::Door) {
+                SDL_SetRenderDrawColor(renderer_.get(), 55, 130, 85, 140);
+                SDL_RenderDrawRect(renderer_.get(), &r);
+            } else {
+                SDL_SetRenderDrawColor(renderer_.get(), 65, 160, 100, 200);
+                SDL_RenderFillRect(renderer_.get(), &r);
+            }
+            continue;
+        }
+
+        if (item.def.kind == InteractableKind::Door) {
+            SDL_SetRenderDrawColor(renderer_.get(), 200, 115, 45, 255);
+        } else if (item.def.kind == InteractableKind::AlarmPanel) {
+            SDL_SetRenderDrawColor(renderer_.get(), 215, 65, 125, 255);
+        } else {
+            SDL_SetRenderDrawColor(renderer_.get(), 65, 165, 235, 255);
+        }
+        SDL_RenderFillRect(renderer_.get(), &r);
+        SDL_SetRenderDrawColor(renderer_.get(), 235, 245, 255, 220);
+        SDL_RenderDrawRect(renderer_.get(), &r);
+
+        if (static_cast<int>(i) == nearbyIdx && stateManager_.state() != GameState::TacticalPause) {
+            BitmapFont::drawText(renderer_.get(), "[E] HACK", r.x - 10, r.y - 16, 1,
+                                 SDL_Color{255, 235, 120, 255});
+        }
+    }
 }
 
 void Game::renderVisionCone(const Guard& guard, float camX, float camY) {
@@ -495,11 +688,8 @@ void Game::renderHud() {
                                 ? static_cast<float>(p.ammo) / static_cast<float>(p.maxAmmo)
                                 : 0.0f;
 
-    // Alert bar
     drawHudBar(renderer_.get(), 16, 16, 220, 16, maxAlert, colorForAlertState(maxState));
-    // Health bar
     drawHudBar(renderer_.get(), 16, 42, 220, 16, hpRatio, SDL_Color{75, 210, 115, 255});
-    // Ammo bar
     drawHudBar(renderer_.get(), 16, 68, 220, 14, ammoRatio, SDL_Color{240, 190, 60, 255});
 }
 
@@ -508,25 +698,21 @@ void Game::renderDeathOverlay() {
     const int h = camera_.viewHeight();
 
     SDL_Rect dim{0, 0, w, h};
-    SDL_SetRenderDrawColor(renderer_.get(), 10, 8, 12, 180);
+    SDL_SetRenderDrawColor(renderer_.get(), 10, 8, 12, 185);
     SDL_RenderFillRect(renderer_.get(), &dim);
 
-    const int boxW = 360;
+    const int boxW = 380;
     const int boxH = 140;
     SDL_Rect box{(w - boxW) / 2, (h - boxH) / 2, boxW, boxH};
-    SDL_SetRenderDrawColor(renderer_.get(), 32, 18, 22, 240);
+    SDL_SetRenderDrawColor(renderer_.get(), 32, 18, 22, 245);
     SDL_RenderFillRect(renderer_.get(), &box);
     SDL_SetRenderDrawColor(renderer_.get(), 235, 70, 70, 255);
     SDL_RenderDrawRect(renderer_.get(), &box);
 
-    // Simple placeholder banner: red "eliminated" bar + green "Press R" restart prompt bar
-    SDL_Rect titleBar{box.x + 40, box.y + 32, boxW - 80, 24};
-    SDL_SetRenderDrawColor(renderer_.get(), 220, 65, 65, 255);
-    SDL_RenderFillRect(renderer_.get(), &titleBar);
-
-    SDL_Rect restartBtn{box.x + 90, box.y + 82, boxW - 180, 28};
-    SDL_SetRenderDrawColor(renderer_.get(), 70, 200, 130, 255);
-    SDL_RenderFillRect(renderer_.get(), &restartBtn);
+    BitmapFont::drawText(renderer_.get(), "MISSION FAILED", box.x + 86, box.y + 34, 2,
+                         SDL_Color{245, 85, 85, 255});
+    BitmapFont::drawText(renderer_.get(), "PRESS R TO RESTART", box.x + 62, box.y + 84, 2,
+                         SDL_Color{90, 225, 145, 255});
 }
 
 void Game::renderDebugOverlay(float camX, float camY) {

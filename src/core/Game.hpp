@@ -5,15 +5,23 @@
 #include "core/Camera.hpp"
 #include "core/GameStateManager.hpp"
 #include "core/SdlDeleters.hpp"
+#include "puzzle/MissionPuzzleFactory.hpp"
 #include "world/TileMap.hpp"
 
+#include <memory>
 #include <string>
 #include <vector>
 
 namespace neurostrike {
 
+struct WorldInteractable {
+    InteractableDef def;
+    bool solved = false;
+    std::unique_ptr<Puzzle> puzzle;
+};
+
 /**
- * Owns the SDL window, renderer, camera, 60 FPS game loop, stealth AI, and combat.
+ * Owns the SDL window, renderer, camera, 60 FPS loop, stealth AI, combat, and mission puzzles.
  */
 class Game {
 public:
@@ -23,9 +31,13 @@ public:
 private:
     void resetLevel();
     void handleEvents();
+    void handlePuzzleEvent(const SDL_Event& event);
+    void tryInteract();
+    int findNearbyInteractable() const;
     void update(float dt);
     void render();
     void renderVisionCone(const Guard& guard, float camX, float camY);
+    void renderInteractables(float camX, float camY);
     void renderHud();
     void renderDeathOverlay();
     void renderDebugOverlay(float camX, float camY);
@@ -40,6 +52,10 @@ private:
     TileMap tileMap_;
     GameStateManager stateManager_;
     CombatSystem combat_;
+    MissionPuzzleFactory puzzleFactory_;
+
+    std::vector<WorldInteractable> interactables_;
+    int activeInteractableIndex_ = -1;
 
     NS_RectF playerRect_{0.0f, 0.0f, 28.0f, 28.0f};
     float playerSpeed_ = 220.0f;

@@ -46,9 +46,11 @@ Run the game:
 ./build/neurostrike
 ```
 
-## Controls (Milestone 3)
+## Controls (Milestone 4)
 - **Move:** `W` `A` `S` `D` or Arrow Keys
 - **Aim & Shoot:** Mouse cursor + Left Click
+- **Interact / Hack (Doors, Terminals, Alarm Panels):** `E`
+- **Pause Puzzle (preserves timer):** `Esc`
 - **Restart (when eliminated):** `R`
 - **Debug Overlay (A* paths & sound radius):** `F1`
 - **Quit:** `Esc` or close window

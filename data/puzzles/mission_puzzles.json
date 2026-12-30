@@ -1,0 +1,15 @@
+{
+  "wire_match": {
+    "wireCount": 4,
+    "timerLimit": 20.0
+  },
+  "circuit_reroute": {
+    "timerLimit": 25.0
+  },
+  "pattern_sync": {
+    "requiredHits": 3,
+    "barSpeed": 1.15,
+    "zoneWidth": 0.22,
+    "timerLimit": 16.0
+  }
+}

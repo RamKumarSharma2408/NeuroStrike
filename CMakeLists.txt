@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(NeuroStrike VERSION 0.3.0 LANGUAGES C CXX)
+project(NeuroStrike VERSION 0.4.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -18,6 +18,20 @@ find_package(SDL2_ttf REQUIRED)
 find_package(SDL2_mixer REQUIRED)
 find_package(nlohmann_json REQUIRED)
 
+# Pure puzzle logic (no SDL dependency so unit tests run headless)
+add_library(neurostrike_puzzle STATIC
+    src/puzzle/WireMatchPuzzle.cpp
+    src/puzzle/CircuitReroutePuzzle.cpp
+    src/puzzle/PatternSyncPuzzle.cpp
+    src/puzzle/MissionPuzzleFactory.cpp
+)
+target_include_directories(neurostrike_puzzle PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(neurostrike_puzzle PUBLIC
+    nlohmann_json::nlohmann_json
+)
+
 # Pure game-world logic (no SDL dependency so unit tests run headless)
 add_library(neurostrike_world STATIC
     src/world/collision.c
@@ -28,6 +42,7 @@ target_include_directories(neurostrike_world PUBLIC
 )
 target_link_libraries(neurostrike_world PUBLIC
     nlohmann_json::nlohmann_json
+    neurostrike_puzzle
 )
 
 # Pure AI logic (no SDL dependency so unit tests run headless)
@@ -59,6 +74,7 @@ target_link_libraries(neurostrike_combat PUBLIC
 add_executable(neurostrike
     src/main.cpp
     src/core/Game.cpp
+    src/ui/PuzzleRenderer.cpp
 )
 target_include_directories(neurostrike PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -68,6 +84,7 @@ target_compile_definitions(neurostrike PRIVATE
 )
 target_link_libraries(neurostrike PRIVATE
     neurostrike_combat
+    neurostrike_puzzle
     $<$<TARGET_EXISTS:SDL2::SDL2main>:SDL2::SDL2main>
     SDL2::SDL2
     SDL2_image::SDL2_image
@@ -103,3 +120,14 @@ target_link_libraries(neurostrike_combat_tests PRIVATE
     neurostrike_combat
 )
 add_test(NAME neurostrike_combat_tests COMMAND neurostrike_combat_tests)
+
+add_executable(neurostrike_puzzle_tests
+    tests/test_puzzles.cpp
+)
+target_compile_definitions(neurostrike_puzzle_tests PRIVATE
+    NEUROSTRIKE_SOURCE_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
+)
+target_link_libraries(neurostrike_puzzle_tests PRIVATE
+    neurostrike_puzzle
+)
+add_test(NAME neurostrike_puzzle_tests COMMAND neurostrike_puzzle_tests)

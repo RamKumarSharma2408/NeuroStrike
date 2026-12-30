@@ -2,6 +2,7 @@
 
 #include "ai/Guard.hpp"
 #include "combat/CombatConfig.hpp"
+#include "puzzle/Puzzle.hpp"
 #include "world/collision.h"
 
 #include <string>
@@ -9,8 +10,23 @@
 
 namespace neurostrike {
 
+enum class InteractableKind {
+    Door,
+    Terminal,
+    AlarmPanel
+};
+
+struct InteractableDef {
+    std::string id;
+    InteractableKind kind = InteractableKind::Terminal;
+    int tileX = 1;
+    int tileY = 1;
+    MissionPuzzleType puzzleType = MissionPuzzleType::WireMatch;
+    int difficulty = 1;
+};
+
 /**
- * Loads and stores a 2D tile-based level, guard patrols, combat tuning, and pickups from JSON.
+ * Loads and stores a 2D tile-based level, guard patrols, combat tuning, pickups, and interactables.
  */
 class TileMap {
 public:
@@ -25,8 +41,10 @@ public:
     const std::vector<GuardSpawnDef>& guardSpawns() const { return guardSpawns_; }
     const CombatConfig& combatConfig() const { return combatConfig_; }
     const std::vector<PickupDef>& pickupDefs() const { return pickupDefs_; }
+    const std::vector<InteractableDef>& interactableDefs() const { return interactables_; }
 
     int tileAt(int tx, int ty) const;
+    void setTileAt(int tx, int ty, int value);
     NS_TileGrid gridView() const;
 
 private:
@@ -40,6 +58,7 @@ private:
     std::vector<GuardSpawnDef> guardSpawns_;
     CombatConfig combatConfig_;
     std::vector<PickupDef> pickupDefs_;
+    std::vector<InteractableDef> interactables_;
 };
 
 }  // namespace neurostrike
