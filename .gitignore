@@ -1,0 +1,48 @@
+# Build output
+build/
+cmake-build-*/
+out/
+
+# Compiled binaries and object files
+*.exe
+*.out
+*.app
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dll
+*.dylib
+*.pdb
+
+# IDE and editor files
+.vscode/
+.idea/
+.vs/
+*.cbp
+*.layout
+*.depend
+*.suo
+*.user
+*.swp
+*.swo
+*~
+
+# OS metadata
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Secrets, tokens, and local env files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.token
+secrets/
+
+# Local save files
+data/saves/
+*.save.json
