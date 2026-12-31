@@ -21,20 +21,26 @@ public:
                                int viewW,
                                int viewH,
                                int selectedIdx,
-                               bool hasSave);
+                               bool hasSave,
+                               int saveSlot,
+                               int difficulty);
 
     static void renderPauseMenu(SDL_Renderer* renderer,
                                 int viewW,
                                 int viewH,
                                 int selectedIdx,
                                 int sfxVolume,
-                                int musicVolume);
+                                int musicVolume,
+                                bool fullscreen);
 
     static void renderLevelComplete(SDL_Renderer* renderer,
                                     int viewW,
                                     int viewH,
                                     int completedLevel,
-                                    bool isCampaignEnd);
+                                    bool isCampaignEnd,
+                                    char rank,
+                                    float elapsedSec,
+                                    int detections);
 
     static void renderBriefing(SDL_Renderer* renderer,
                                int viewW,

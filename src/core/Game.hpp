@@ -75,6 +75,10 @@ private:
 
     void update(float dt);
     void render();
+    void renderFrame();
+    void toggleFullscreen();
+    char computeRank() const;
+    void switchSaveSlot(int slot);
     void renderVisionCone(const Guard& guard, float camX, float camY);
     void renderHazards(float camX, float camY);
     void renderInteractables(float camX, float camY);
@@ -95,7 +99,11 @@ private:
     int currentLevel_ = 1;
     int maxLevels_ = 5;
     int menuSelection_ = 0;
+    int saveSlot_ = 1;
     float laserDamageCooldown_ = 0.0f;
+    float levelElapsedSec_ = 0.0f;
+    int levelDetections_ = 0;
+    float animClock_ = 0.0f;
 
     WindowPtr window_;
     RendererPtr renderer_;

@@ -9,8 +9,11 @@ struct SaveData {
     int currentLevel = 1;
     int sfxVolume = 80;
     int musicVolume = 50;
+    int difficulty = 1;  // 0 = Recruit, 1 = Operative, 2 = Ghost
+    bool fullscreen = false;
     std::unordered_set<std::string> unlockedUpgrades;
     std::unordered_set<std::string> usedQuestionIds;
+    std::unordered_set<std::string> achievements;
 };
 
 /**

@@ -1,48 +1,27 @@
-# NeuroStrike (ESD Project)
+# NeuroStrike: Operation Blackout (v2)
 
 A 2D top-down stealth, arcade combat, and puzzle game built in C++17 and C11 with SDL2.
 
 ## Features
-- **Top-Down Stealth AI:** Patrol routes from JSON, 4-directional A\* pathfinding, Amanatides–Woo DDA raycast vision cones blocked by walls, sound radius detection, and an `Idle -> Suspicious -> Alert -> Combat` Finite State Machine.
-- **Arcade Combat:** Mouse-aimed shooting, wall-blocked projectiles, guard return fire, reinforcement waves, health/ammo pickups, hit flashes, muzzle flash, and screen shake.
-- **Tactical-Pause Mission Puzzles:** Wire Matching, Circuit Reroute (`4x4` BFS pipe grid), and Timed Pattern Sync minigames tied to locked doors, terminals, and alarm panels.
-- **Upgrade Stations & Persistence:** Arithmetic, Caesar Cipher, and Logic-Grid puzzles unlocking permanent stat upgrades (`Max Health`, `Ammo Capacity`, `Fire Rate`) saved to `data/saves/save.json` with non-repeating question IDs.
-- **Campaign & Menus:** Main Menu (`New Game`, `Continue`, `Quit`), Pause Menu with SFX/Music volume settings, HUD (Alert, Health, Ammo, Objective, Level), and 2 complete levels (`Outpost Alpha` and `Blackout Citadel`).
+- **Stealth & Core Feel:** Smooth damped camera, player acceleration/knockback, particle effects, shadow zones (`tile == 2`) that halve detection range, **Sneak (`Shift`) / Walk / Sprint (`Ctrl`)**, **Silent Takedown (`F`)**, and **Throwable Decoy (`Q` / Right-Click)**.
+- **AI & Hazards:** Patrol, Heavy, Sniper, Drone, and Shielded Boss enemies using A\* pathfinding, Amanatides–Woo DDA raycast vision cones, search/investigate behavior, Security Cameras, and pulsing Laser Grids.
+- **3 Weapons:** Silenced Pistol (`1`), Rifle (`2`), and Shotgun (`3`) with wall-blocked projectiles and hit/muzzle flashes.
+- **6 Mission Minigames & 3 Upgrade Puzzles:** Wire Match, Circuit Reroute, Pattern Sync, Keypad Memory, Frequency Tuning, Bomb Defuse; plus Arithmetic, Caesar Cipher, and Logic-Grid upgrade challenges with non-repeating question IDs.
+- **5 Missions & Campaign Flow:** *Perimeter*, *Barracks*, *Server Block*, *Armoury*, and *Command Core* with story briefings, Mission Rank (`S/A/B/C`), 3 Save Slots, Difficulty Modes (`Recruit`, `Operative`, `Ghost`), Fullscreen (`F11`), and SFX/Music volume settings.
 
 ## Controls
-- **Move:** `W` `A` `S` `D` or Arrow Keys
+- **Move:** `W` `A` `S` `D` or Arrow Keys (`Shift` = Sneak, `Ctrl` = Sprint)
 - **Aim & Shoot:** Mouse cursor + Left Click
-- **Hack / Upgrade:** `E` near a Door, Terminal, Alarm Panel, or Upgrade Station
-- **Pause Menu / Exit Puzzle (preserves timer):** `Esc`
-- **Restart (when eliminated):** `R`
+- **Throw Decoy:** `Q` or Right Click
+- **Silent Takedown (behind unaware guard):** `F`
+- **Switch Weapon:** `1` (Silenced Pistol), `2` (Rifle), `3` (Shotgun)
+- **Hack / Upgrade:** `E` near Door, Terminal, Alarm Panel, or Upgrade Station
+- **Pause Menu / Pause Puzzle (preserves timer):** `Esc`
+- **Fullscreen Toggle:** `F11`
 - **Debug Overlay (A\* paths & sound radius):** `F1`
+- **Developer Screenshot Capture:** `./build/neurostrike.exe --screenshots <dir>`
 
-## Prerequisites
-
-### Windows (MSYS2 UCRT64)
-1. Install [MSYS2](https://www.msys2.org/) (default path `C:\msys64`).
-2. Open **MSYS2 UCRT64** terminal and install the toolchain and libraries:
-   ```bash
-   pacman -S --needed --noconfirm \
-     mingw-w64-ucrt-x86_64-gcc \
-     mingw-w64-ucrt-x86_64-cmake \
-     mingw-w64-ucrt-x86_64-ninja \
-     mingw-w64-ucrt-x86_64-SDL2 \
-     mingw-w64-ucrt-x86_64-SDL2_image \
-     mingw-w64-ucrt-x86_64-SDL2_ttf \
-     mingw-w64-ucrt-x86_64-SDL2_mixer \
-     mingw-w64-ucrt-x86_64-nlohmann-json
-   ```
-
-### Linux (Ubuntu / Debian)
-```bash
-sudo apt update && sudo apt install -y \
-  build-essential cmake ninja-build \
-  libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev libsdl2-mixer-dev \
-  nlohmann-json3-dev
-```
-
-## Build, Test & Run
+## Build, Test & Release
 
 ```bash
 cmake -S . -B build -G Ninja
@@ -51,8 +30,7 @@ ctest --test-dir build --output-on-failure
 ./build/neurostrike
 ```
 
-### Standalone Windows Release (`dist/`)
-A self-contained release build with all required DLLs, `assets/`, and `data/` can be generated in `dist/` so `dist/neurostrike.exe` runs on any Windows PC without MSYS2 installed.
+For a standalone Windows build without MSYS2, build `build-release` (`-DCMAKE_BUILD_TYPE=Release`) and run `dist/neurostrike.exe`.
 
 ## Team Members
 - Ram Kumar Sharma

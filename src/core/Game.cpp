@@ -103,13 +103,17 @@ bool Game::init(const std::string& /*levelPath*/, std::string& outError) {
     constexpr int kWinH = 720;
     camera_ = Camera{kWinW, kWinH};
 
+    Uint32 winFlags = SDL_WINDOW_SHOWN;
+    if (saveData_.fullscreen) {
+        winFlags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
+    }
     window_.reset(SDL_CreateWindow(
-        "NeuroStrike",
+        "NeuroStrike: Operation Blackout",
         SDL_WINDOWPOS_CENTERED,
         SDL_WINDOWPOS_CENTERED,
         kWinW,
         kWinH,
-        SDL_WINDOW_SHOWN));
+        winFlags));
     if (!window_) {
         outError = std::string("SDL_CreateWindow failed: ") + SDL_GetError();
         return false;
@@ -157,10 +161,19 @@ void Game::resetLevel() {
     playerRect_.y = static_cast<float>(tileMap_.spawnTileY()) * ts + (ts - playerRect_.h) * 0.5f;
 
     guards_.clear();
-    const int guardHp = tileMap_.combatConfig().guardMaxHealth;
+    const int baseGuardHp = tileMap_.combatConfig().guardMaxHealth;
+    const int diffGuardHp = (saveData_.difficulty == 0) ? static_cast<int>(baseGuardHp * 0.75f)
+                            : (saveData_.difficulty == 2) ? static_cast<int>(baseGuardHp * 1.25f)
+                                                          : baseGuardHp;
+    const float diffSpeedScale = (saveData_.difficulty == 0) ? 0.85f
+                                 : (saveData_.difficulty == 2) ? 1.15f
+                                                               : 1.0f;
     for (const auto& spawn : tileMap_.guardSpawns()) {
+        GuardSpawnDef scaled = spawn;
+        scaled.speed *= diffSpeedScale;
+        scaled.visionRange *= diffSpeedScale;
         Guard guard;
-        guard.init(spawn, tileMap_.tileSize(), guardHp);
+        guard.init(scaled, tileMap_.tileSize(), diffGuardHp);
         guards_.push_back(std::move(guard));
     }
 
@@ -211,6 +224,8 @@ void Game::resetLevel() {
     stateManager_.resetForPlay();
     wasInCombat_ = false;
     playerInShadow_ = false;
+    levelElapsedSec_ = 0.0f;
+    levelDetections_ = 0;
     gunshotSoundTimer_ = 0.0f;
     screenShakeTimer_ = 0.0f;
     screenShakeIntensity_ = 0.0f;
@@ -224,13 +239,42 @@ void Game::resetLevel() {
 }
 
 void Game::startNewGame() {
+    const int diff = saveData_.difficulty;
+    const int sfx = saveData_.sfxVolume;
+    const int mus = saveData_.musicVolume;
+    const bool fs = saveData_.fullscreen;
     saveData_ = SaveData{};
     saveData_.currentLevel = 1;
+    saveData_.difficulty = diff;
+    saveData_.sfxVolume = sfx;
+    saveData_.musicVolume = mus;
+    saveData_.fullscreen = fs;
     SaveManager::save(savePath_, saveData_);
     hasSaveFile_ = true;
 
     std::string err;
     loadLevel(1, err);
+}
+
+void Game::switchSaveSlot(int slot) {
+    saveSlot_ = ((slot - 1 + 3) % 3) + 1;
+    savePath_ = "data/saves/slot" + std::to_string(saveSlot_) + ".json";
+    hasSaveFile_ = SaveManager::load(savePath_, saveData_);
+    assets_.setSfxVolume(saveData_.sfxVolume);
+    assets_.setMusicVolume(saveData_.musicVolume);
+}
+
+void Game::toggleFullscreen() {
+    saveData_.fullscreen = !saveData_.fullscreen;
+    SDL_SetWindowFullscreen(window_.get(), saveData_.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+    SaveManager::save(savePath_, saveData_);
+}
+
+char Game::computeRank() const {
+    if (levelDetections_ == 0 && levelElapsedSec_ < 90.0f) return 'S';
+    if (levelDetections_ <= 1 && levelElapsedSec_ < 150.0f) return 'A';
+    if (levelDetections_ <= 3) return 'B';
+    return 'C';
 }
 
 void Game::continueGame() {
@@ -295,7 +339,7 @@ bool Game::captureScreenshots(const std::string& outDir, std::string& outError) 
     }
 
     stateManager_.setScreen(ScreenMode::MainMenu);
-    render();
+    renderFrame();
     if (!saveCurrentRenderBmp(outDir + "/menu.bmp")) {
         outError = "Failed to save menu.bmp";
         return false;
@@ -306,7 +350,7 @@ bool Game::captureScreenshots(const std::string& outDir, std::string& outError) 
             return false;
         }
         stateManager_.setScreen(ScreenMode::Playing);
-        render();
+        renderFrame();
         if (!saveCurrentRenderBmp(outDir + "/level" + std::to_string(lvl) + ".bmp")) {
             outError = "Failed to save level" + std::to_string(lvl) + ".bmp";
             return false;
@@ -397,8 +441,8 @@ void Game::handleEvents() {
 
 void Game::handleMenuEvent(const SDL_Event& event) {
     const ScreenMode screen = stateManager_.screen();
-    const int itemCount = (screen == ScreenMode::MainMenu) ? 3
-                          : (screen == ScreenMode::Paused) ? 6
+    const int itemCount = (screen == ScreenMode::MainMenu) ? 5
+                          : (screen == ScreenMode::Paused) ? 7
                                                            : 1;
 
     if (event.type == SDL_MOUSEMOTION) {
@@ -416,10 +460,18 @@ void Game::handleMenuEvent(const SDL_Event& event) {
         }
     } else if (event.type == SDL_KEYDOWN && event.key.repeat == 0) {
         const SDL_Keycode sym = event.key.keysym.sym;
-        if (sym == SDLK_UP || sym == SDLK_w) {
+        if (sym == SDLK_F11) {
+            toggleFullscreen();
+        } else if (sym == SDLK_UP || sym == SDLK_w) {
             menuSelection_ = (menuSelection_ + itemCount - 1) % itemCount;
         } else if (sym == SDLK_DOWN || sym == SDLK_s) {
             menuSelection_ = (menuSelection_ + 1) % itemCount;
+        } else if (screen == ScreenMode::MainMenu && (sym == SDLK_LEFT || sym == SDLK_RIGHT)) {
+            if (menuSelection_ == 2) {
+                switchSaveSlot(saveSlot_ + ((sym == SDLK_RIGHT) ? 1 : -1));
+            } else if (menuSelection_ == 3) {
+                saveData_.difficulty = (saveData_.difficulty + ((sym == SDLK_RIGHT) ? 1 : 2)) % 3;
+            }
         } else if (screen == ScreenMode::Paused && (sym == SDLK_LEFT || sym == SDLK_RIGHT) &&
                    (menuSelection_ == 2 || menuSelection_ == 3)) {
             const int delta = (sym == SDLK_RIGHT) ? 10 : -10;
@@ -447,6 +499,10 @@ void Game::activateMenuSelection() {
         } else if (menuSelection_ == 1 && hasSaveFile_) {
             continueGame();
         } else if (menuSelection_ == 2) {
+            switchSaveSlot(saveSlot_ + 1);
+        } else if (menuSelection_ == 3) {
+            saveData_.difficulty = (saveData_.difficulty + 1) % 3;
+        } else if (menuSelection_ == 4) {
             running_ = false;
         }
     } else if (screen == ScreenMode::Paused) {
@@ -463,9 +519,11 @@ void Game::activateMenuSelection() {
             assets_.setMusicVolume(saveData_.musicVolume);
             SaveManager::save(savePath_, saveData_);
         } else if (menuSelection_ == 4) {
+            toggleFullscreen();
+        } else if (menuSelection_ == 5) {
             stateManager_.setScreen(ScreenMode::MainMenu);
             menuSelection_ = 0;
-        } else if (menuSelection_ == 5) {
+        } else if (menuSelection_ == 6) {
             running_ = false;
         }
     } else if (screen == ScreenMode::LevelComplete) {
@@ -678,6 +736,8 @@ void Game::update(float dt) {
     if (stateManager_.screen() != ScreenMode::Playing || stateManager_.isPlayerDead()) {
         return;
     }
+    animClock_ += dt;
+    levelElapsedSec_ += dt;
 
     if (stateManager_.state() == GameState::TacticalPause) {
         if (activeInteractableIndex_ >= 0 &&
@@ -837,6 +897,10 @@ void Game::update(float dt) {
 
     if (anyCombat && !wasInCombat_) {
         assets_.playSfx("alarm");
+        ++levelDetections_;
+        assets_.setMusicVolume(std::min(100, saveData_.musicVolume + 20));
+    } else if (!anyCombat && wasInCombat_) {
+        assets_.setMusicVolume(saveData_.musicVolume);
     }
     wasInCombat_ = anyCombat;
 
@@ -920,12 +984,16 @@ void Game::update(float dt) {
         const float edx = playerCenter.x - ex;
         const float edy = playerCenter.y - ey;
         if (edx * edx + edy * edy <= (ts * 0.65f) * (ts * 0.65f)) {
+            if (levelDetections_ == 0) {
+                saveData_.achievements.insert("GHOST_OPERATIVE");
+            }
             if (currentLevel_ < maxLevels_) {
                 saveData_.currentLevel = currentLevel_ + 1;
                 SaveManager::save(savePath_, saveData_);
                 hasSaveFile_ = true;
                 stateManager_.setScreen(ScreenMode::LevelComplete);
             } else {
+                saveData_.achievements.insert("CAMPAIGN_HERO");
                 SaveManager::save(savePath_, saveData_);
                 hasSaveFile_ = true;
                 stateManager_.setScreen(ScreenMode::CampaignComplete);
@@ -940,17 +1008,21 @@ void Game::update(float dt) {
 }
 
 void Game::render() {
+    renderFrame();
+    SDL_RenderPresent(renderer_.get());
+}
+
+void Game::renderFrame() {
     if (stateManager_.screen() == ScreenMode::MainMenu) {
         MenuRenderer::renderMainMenu(
-            renderer_.get(), camera_.viewWidth(), camera_.viewHeight(), menuSelection_, hasSaveFile_);
-        SDL_RenderPresent(renderer_.get());
+            renderer_.get(), camera_.viewWidth(), camera_.viewHeight(), menuSelection_, hasSaveFile_,
+            saveSlot_, saveData_.difficulty);
         return;
     }
     if (stateManager_.screen() == ScreenMode::Briefing) {
         MenuRenderer::renderBriefing(
             renderer_.get(), camera_.viewWidth(), camera_.viewHeight(),
             tileMap_.name(), tileMap_.briefingText());
-        SDL_RenderPresent(renderer_.get());
         return;
     }
 
@@ -1227,18 +1299,18 @@ void Game::render() {
     } else if (stateManager_.screen() == ScreenMode::Paused) {
         MenuRenderer::renderPauseMenu(
             renderer_.get(), camera_.viewWidth(), camera_.viewHeight(), menuSelection_,
-            saveData_.sfxVolume, saveData_.musicVolume);
+            saveData_.sfxVolume, saveData_.musicVolume, saveData_.fullscreen);
     } else if (stateManager_.screen() == ScreenMode::LevelComplete) {
         MenuRenderer::renderLevelComplete(
-            renderer_.get(), camera_.viewWidth(), camera_.viewHeight(), currentLevel_, false);
+            renderer_.get(), camera_.viewWidth(), camera_.viewHeight(), currentLevel_, false,
+            computeRank(), levelElapsedSec_, levelDetections_);
     } else if (stateManager_.screen() == ScreenMode::CampaignComplete) {
         MenuRenderer::renderLevelComplete(
-            renderer_.get(), camera_.viewWidth(), camera_.viewHeight(), currentLevel_, true);
+            renderer_.get(), camera_.viewWidth(), camera_.viewHeight(), currentLevel_, true,
+            computeRank(), levelElapsedSec_, levelDetections_);
     } else if (stateManager_.isPlayerDead()) {
         renderDeathOverlay();
     }
-
-    SDL_RenderPresent(renderer_.get());
 }
 
 void Game::renderExtraction(float camX, float camY) {

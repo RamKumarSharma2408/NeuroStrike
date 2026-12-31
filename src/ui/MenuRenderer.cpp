@@ -70,24 +70,41 @@ void MenuRenderer::renderMainMenu(SDL_Renderer* renderer,
                                   int viewW,
                                   int viewH,
                                   int selectedIdx,
-                                  bool hasSave) {
+                                  bool hasSave,
+                                  int saveSlot,
+                                  int difficulty) {
     SDL_SetRenderDrawColor(renderer, 14, 18, 24, 255);
     SDL_RenderClear(renderer);
 
+    // Subtle tactical grid menu art
+    SDL_SetRenderDrawColor(renderer, 22, 30, 42, 180);
+    for (int x = 0; x < viewW; x += 48) {
+        SDL_RenderDrawLine(renderer, x, 0, x, viewH);
+    }
+    for (int y = 0; y < viewH; y += 48) {
+        SDL_RenderDrawLine(renderer, 0, y, viewW, y);
+    }
+    SDL_Rect frame{24, 24, viewW - 48, viewH - 48};
+    SDL_SetRenderDrawColor(renderer, 55, 130, 160, 140);
+    SDL_RenderDrawRect(renderer, &frame);
+
     const std::string title = "NEUROSTRIKE";
     const int titleW = BitmapFont::textWidth(title, 5);
-    BitmapFont::drawText(renderer, title, (viewW - titleW) / 2, viewH / 2 - 170, 5,
+    BitmapFont::drawText(renderer, title, (viewW - titleW) / 2, viewH / 2 - 210, 5,
                          SDL_Color{85, 220, 175, 255});
 
-    const std::string sub = "STEALTH  |  ARCADE COMBAT  |  TACTICAL PUZZLES";
+    const std::string sub = "OPERATION BLACKOUT  |  STEALTH  |  COMBAT  |  PUZZLES";
     const int subW = BitmapFont::textWidth(sub, 1);
-    BitmapFont::drawText(renderer, sub, (viewW - subW) / 2, viewH / 2 - 115, 1,
+    BitmapFont::drawText(renderer, sub, (viewW - subW) / 2, viewH / 2 - 155, 1,
                          SDL_Color{155, 185, 210, 255});
 
-    const auto rects = buttonRects(3, viewW, viewH);
+    const char* diffNames[3] = {"RECRUIT", "OPERATIVE", "GHOST"};
+    const auto rects = buttonRects(5, viewW, viewH);
     drawButton(renderer, rects[0], "NEW GAME", selectedIdx == 0, true);
     drawButton(renderer, rects[1], "CONTINUE", selectedIdx == 1, hasSave);
-    drawButton(renderer, rects[2], "QUIT", selectedIdx == 2, true);
+    drawButton(renderer, rects[2], "SAVE SLOT: " + std::to_string(saveSlot), selectedIdx == 2, true);
+    drawButton(renderer, rects[3], std::string("MODE: ") + diffNames[difficulty % 3], selectedIdx == 3, true);
+    drawButton(renderer, rects[4], "QUIT", selectedIdx == 4, true);
 
     const std::string hint = "ARROWS/MOUSE TO SELECT   ENTER/CLICK TO CONFIRM";
     const int hintW = BitmapFont::textWidth(hint, 1);
@@ -100,25 +117,27 @@ void MenuRenderer::renderPauseMenu(SDL_Renderer* renderer,
                                    int viewH,
                                    int selectedIdx,
                                    int sfxVolume,
-                                   int musicVolume) {
+                                   int musicVolume,
+                                   bool fullscreen) {
     SDL_Rect dim{0, 0, viewW, viewH};
     SDL_SetRenderDrawColor(renderer, 8, 10, 14, 190);
     SDL_RenderFillRect(renderer, &dim);
 
     const std::string title = "PAUSED";
     const int titleW = BitmapFont::textWidth(title, 4);
-    BitmapFont::drawText(renderer, title, (viewW - titleW) / 2, viewH / 2 - 205, 4,
+    BitmapFont::drawText(renderer, title, (viewW - titleW) / 2, viewH / 2 - 220, 4,
                          SDL_Color{120, 225, 255, 255});
 
-    const auto rects = buttonRects(6, viewW, viewH);
+    const auto rects = buttonRects(7, viewW, viewH);
     drawButton(renderer, rects[0], "RESUME", selectedIdx == 0, true);
     drawButton(renderer, rects[1], "RESTART LEVEL", selectedIdx == 1, true);
     drawButton(renderer, rects[2], "SFX VOL: " + std::to_string(sfxVolume) + "%", selectedIdx == 2, true);
     drawButton(renderer, rects[3], "MUSIC VOL: " + std::to_string(musicVolume) + "%", selectedIdx == 3, true);
-    drawButton(renderer, rects[4], "MAIN MENU", selectedIdx == 4, true);
-    drawButton(renderer, rects[5], "QUIT", selectedIdx == 5, true);
+    drawButton(renderer, rects[4], std::string("FULLSCREEN: ") + (fullscreen ? "ON" : "OFF"), selectedIdx == 4, true);
+    drawButton(renderer, rects[5], "MAIN MENU", selectedIdx == 5, true);
+    drawButton(renderer, rects[6], "QUIT", selectedIdx == 6, true);
 
-    const std::string hint = "LEFT/RIGHT OR CLICK TO ADJUST VOLUME";
+    const std::string hint = "LEFT/RIGHT OR CLICK TO ADJUST SETTINGS   F11: FULLSCREEN";
     const int hintW = BitmapFont::textWidth(hint, 1);
     BitmapFont::drawText(renderer, hint, (viewW - hintW) / 2, viewH - 36, 1,
                          SDL_Color{140, 160, 180, 255});
@@ -128,22 +147,32 @@ void MenuRenderer::renderLevelComplete(SDL_Renderer* renderer,
                                        int viewW,
                                        int viewH,
                                        int completedLevel,
-                                       bool isCampaignEnd) {
+                                       bool isCampaignEnd,
+                                       char rank,
+                                       float elapsedSec,
+                                       int detections) {
     SDL_Rect dim{0, 0, viewW, viewH};
     SDL_SetRenderDrawColor(renderer, 8, 14, 12, 205);
     SDL_RenderFillRect(renderer, &dim);
 
     const std::string title = isCampaignEnd ? "MISSION ACCOMPLISHED!" : "SECTOR CLEARED!";
     const int titleW = BitmapFont::textWidth(title, 3);
-    BitmapFont::drawText(renderer, title, (viewW - titleW) / 2, viewH / 2 - 120, 3,
+    BitmapFont::drawText(renderer, title, (viewW - titleW) / 2, viewH / 2 - 145, 3,
                          SDL_Color{85, 235, 145, 255});
 
     const std::string msg = isCampaignEnd
-                                ? "ALL FACILITIES INFILTRATED. PROGRESS SAVED."
-                                : ("LEVEL " + std::to_string(completedLevel) + " COMPLETE. PROGRESS SAVED.");
+                                ? "NETWORK RESTORED. PROGRESS SAVED."
+                                : ("MISSION " + std::to_string(completedLevel) + " COMPLETE. PROGRESS SAVED.");
     const int msgW = BitmapFont::textWidth(msg, 2);
-    BitmapFont::drawText(renderer, msg, (viewW - msgW) / 2, viewH / 2 - 60, 2,
+    BitmapFont::drawText(renderer, msg, (viewW - msgW) / 2, viewH / 2 - 92, 2,
                          SDL_Color{215, 235, 225, 255});
+
+    const std::string stats = "RANK: " + std::string(1, rank) +
+                              "   TIME: " + std::to_string(static_cast<int>(elapsedSec)) + "S" +
+                              "   ALERTS: " + std::to_string(detections);
+    const int sw = BitmapFont::textWidth(stats, 2);
+    BitmapFont::drawText(renderer, stats, (viewW - sw) / 2, viewH / 2 - 52, 2,
+                         SDL_Color{255, 225, 110, 255});
 
     const auto rects = buttonRects(1, viewW, viewH);
     drawButton(renderer, rects[0], isCampaignEnd ? "MAIN MENU" : "NEXT LEVEL", true, true);

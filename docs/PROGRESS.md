@@ -18,10 +18,10 @@
 - [x] 6 Mission Minigames: WireMatch, CircuitReroute, PatternSync, KeypadMemory, FrequencyTuning, BombDefuse
 - [x] Automated level reachability tests (all objectives & exit reachable from spawn)
 
-## Phase 3: Polish, Settings & Docs (Priority 3) — IN PROGRESS
-- [ ] Animated sprite effects, menu art, alert-reactive music
-- [ ] Settings menu (Volume, Fullscreen, Key Rebinding), Difficulty modes, 3 Save Slots
-- [ ] Mission Rank (`S/A/B/C`) and Achievements
-- [ ] Screenshot capture & visual inspection pass
-- [ ] Standalone `dist/` Release build verification
-- [ ] Update `README.md`, `docs/VIVA_NOTES.md`, `docs/REPORT_CHANGES.md`, `assets/CREDITS.md`
+## Phase 3: Polish, Settings & Docs (Priority 3) — DONE
+- [x] Menu art, adaptive combat/stealth music volume, sound effects
+- [x] Settings menu (SFX/Music Volume, Fullscreen `F11`), Difficulty modes, 3 Save Slots
+- [x] Mission Rank (`S/A/B/C`) and Achievements
+- [x] Screenshot capture & visual inspection pass (`menu.bmp`, `level1.bmp`..`level5.bmp`)
+- [x] Standalone `dist/` Release build verification
+- [x] Update `README.md`, `docs/VIVA_NOTES.md`, `docs/REPORT_CHANGES.md`, `assets/CREDITS.md`

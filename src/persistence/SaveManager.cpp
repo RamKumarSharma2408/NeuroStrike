@@ -38,6 +38,19 @@ bool SaveManager::load(const std::string& path, SaveData& outData) {
         if (root.contains("musicVolume") && root.at("musicVolume").is_number_integer()) {
             outData.musicVolume = std::clamp(root.at("musicVolume").get<int>(), 0, 100);
         }
+        if (root.contains("difficulty") && root.at("difficulty").is_number_integer()) {
+            outData.difficulty = std::clamp(root.at("difficulty").get<int>(), 0, 2);
+        }
+        if (root.contains("fullscreen") && root.at("fullscreen").is_boolean()) {
+            outData.fullscreen = root.at("fullscreen").get<bool>();
+        }
+        if (root.contains("achievements") && root.at("achievements").is_array()) {
+            for (const auto& item : root.at("achievements")) {
+                if (item.is_string()) {
+                    outData.achievements.insert(item.get<std::string>());
+                }
+            }
+        }
         if (root.contains("unlockedUpgrades") && root.at("unlockedUpgrades").is_array()) {
             for (const auto& item : root.at("unlockedUpgrades")) {
                 if (item.is_string()) {
@@ -71,8 +84,11 @@ bool SaveManager::save(const std::string& path, const SaveData& data) {
         root["currentLevel"] = std::clamp(data.currentLevel, 1, 5);
         root["sfxVolume"] = std::clamp(data.sfxVolume, 0, 100);
         root["musicVolume"] = std::clamp(data.musicVolume, 0, 100);
+        root["difficulty"] = std::clamp(data.difficulty, 0, 2);
+        root["fullscreen"] = data.fullscreen;
         root["unlockedUpgrades"] = data.unlockedUpgrades;
         root["usedQuestionIds"] = data.usedQuestionIds;
+        root["achievements"] = data.achievements;
 
         std::ofstream file(path, std::ios::trunc);
         if (!file.is_open()) {
