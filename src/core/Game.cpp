@@ -83,6 +83,115 @@ void drawSoftShadow(SDL_Renderer* renderer,
     SDL_RenderCopy(renderer, shadowTex, nullptr, &sr);
 }
 
+float rotateAngleSmooth(float currentRad, float targetRad, float maxStepRad) {
+    float diff = targetRad - currentRad;
+    while (diff > 3.14159265f) diff -= 6.28318530f;
+    while (diff < -3.14159265f) diff += 6.28318530f;
+    if (std::abs(diff) <= maxStepRad) return targetRad;
+    return currentRad + (diff > 0.0f ? maxStepRad : -maxStepRad);
+}
+
+void drawStridingLegs(SDL_Renderer* renderer,
+                      float cx,
+                      float cy,
+                      float facingRad,
+                      float stridePhase,
+                      float speedRatio,
+                      float camX,
+                      float camY,
+                      float zoom,
+                      SDL_Color legColor) {
+    const float fx = std::cos(facingRad);
+    const float fy = std::sin(facingRad);
+    const float rx = -fy;
+    const float ry = fx;
+    const float stride = std::sin(stridePhase) * 8.5f * std::clamp(speedRatio, 0.0f, 1.2f);
+    const float hipOffset = 5.5f;
+
+    for (int side = -1; side <= 1; side += 2) {
+        const float footFwd = (side < 0) ? stride : -stride;
+        const float lx = cx + rx * (hipOffset * static_cast<float>(side)) + fx * footFwd;
+        const float ly = cy + ry * (hipOffset * static_cast<float>(side)) + fy * footFwd;
+        const float sx = (lx - camX) * zoom;
+        const float sy = (ly - camY) * zoom;
+        const float halfL = 5.2f * zoom;
+        const float halfW = 3.2f * zoom;
+
+        const SDL_FPoint p0{sx - fx * halfL - rx * halfW, sy - fy * halfL - ry * halfW};
+        const SDL_FPoint p1{sx + fx * halfL - rx * halfW, sy + fy * halfL - ry * halfW};
+        const SDL_FPoint p2{sx + fx * halfL + rx * halfW, sy + fy * halfL + ry * halfW};
+        const SDL_FPoint p3{sx - fx * halfL + rx * halfW, sy - fy * halfL + ry * halfW};
+        const std::array<SDL_Vertex, 6> verts{
+            SDL_Vertex{p0, legColor, {0.0f, 0.0f}},
+            SDL_Vertex{p1, legColor, {0.0f, 0.0f}},
+            SDL_Vertex{p2, legColor, {0.0f, 0.0f}},
+            SDL_Vertex{p0, legColor, {0.0f, 0.0f}},
+            SDL_Vertex{p2, legColor, {0.0f, 0.0f}},
+            SDL_Vertex{p3, legColor, {0.0f, 0.0f}}
+        };
+        SDL_RenderGeometry(renderer, nullptr, verts.data(), 6, nullptr, 0);
+    }
+}
+
+void drawSlashArc(SDL_Renderer* renderer,
+                  float cx,
+                  float cy,
+                  float dirRad,
+                  float progress,
+                  float camX,
+                  float camY,
+                  float zoom) {
+    constexpr int kSegs = 12;
+    const float sx = (cx - camX) * zoom;
+    const float sy = (cy - camY) * zoom;
+    const float innerR = 16.0f * zoom;
+    const float outerR = 36.0f * zoom;
+    const float arcStart = dirRad - 1.25f;
+    const float arcEnd = dirRad - 1.25f + 2.50f * std::clamp(progress, 0.0f, 1.0f);
+    const Uint8 alpha = static_cast<Uint8>(std::clamp((1.0f - progress * 0.5f) * 235.0f, 0.0f, 255.0f));
+    const SDL_Color outerCol{165, 255, 235, alpha};
+    const SDL_Color innerCol{120, 225, 255, 0};
+
+    std::array<SDL_Vertex, kSegs * 6> verts{};
+    for (int i = 0; i < kSegs; ++i) {
+        const float t0 = static_cast<float>(i) / static_cast<float>(kSegs);
+        const float t1 = static_cast<float>(i + 1) / static_cast<float>(kSegs);
+        const float a0 = arcStart + (arcEnd - arcStart) * t0;
+        const float a1 = arcStart + (arcEnd - arcStart) * t1;
+        const SDL_FPoint i0{sx + std::cos(a0) * innerR, sy + std::sin(a0) * innerR};
+        const SDL_FPoint o0{sx + std::cos(a0) * outerR, sy + std::sin(a0) * outerR};
+        const SDL_FPoint o1{sx + std::cos(a1) * outerR, sy + std::sin(a1) * outerR};
+        const SDL_FPoint i1{sx + std::cos(a1) * innerR, sy + std::sin(a1) * innerR};
+        const size_t b = static_cast<size_t>(i) * 6;
+        verts[b + 0] = SDL_Vertex{i0, innerCol, {0.0f, 0.0f}};
+        verts[b + 1] = SDL_Vertex{o0, outerCol, {0.0f, 0.0f}};
+        verts[b + 2] = SDL_Vertex{o1, outerCol, {0.0f, 0.0f}};
+        verts[b + 3] = SDL_Vertex{i0, innerCol, {0.0f, 0.0f}};
+        verts[b + 4] = SDL_Vertex{o1, outerCol, {0.0f, 0.0f}};
+        verts[b + 5] = SDL_Vertex{i1, innerCol, {0.0f, 0.0f}};
+    }
+    SDL_RenderGeometry(renderer, nullptr, verts.data(), static_cast<int>(verts.size()), nullptr, 0);
+}
+
+const char* guardTextureKey(GuardArchetype arch) {
+    switch (arch) {
+        case GuardArchetype::Heavy:  return "soldier_machine";
+        case GuardArchetype::Sniper: return "survivor_gun";
+        case GuardArchetype::Drone:  return "robot_gun";
+        case GuardArchetype::Boss:   return "manblue_gun";
+        case GuardArchetype::Patrol:
+        default:                     return "soldier_gun";
+    }
+}
+
+float guardScaleFactor(GuardArchetype arch) {
+    switch (arch) {
+        case GuardArchetype::Heavy: return 1.18f;
+        case GuardArchetype::Boss:  return 1.24f;
+        default:                    return 1.0f;
+    }
+}
+
 void drawHudBar(SDL_Renderer* renderer, int x, int y, int w, int h, float ratio, SDL_Color fillCol) {
     SDL_Rect bg{x - 2, y - 2, w + 4, h + 4};
     SDL_SetRenderDrawColor(renderer, 12, 14, 18, 210);
@@ -202,6 +311,7 @@ void Game::resetLevel() {
     playerRect_.y = static_cast<float>(tileMap_.spawnTileY()) * ts + (ts - playerRect_.h) * 0.5f;
 
     guards_.clear();
+    fallenBodies_.clear();
     const int baseGuardHp = tileMap_.combatConfig().guardMaxHealth;
     const int diffGuardHp = (saveData_.difficulty == 0) ? static_cast<int>(baseGuardHp * 0.75f)
                             : (saveData_.difficulty == 2) ? static_cast<int>(baseGuardHp * 1.25f)
@@ -417,6 +527,123 @@ bool Game::saveCurrentRenderBmp(const std::string& filePath) {
     return ok;
 }
 
+bool Game::captureAnimationStrips(const std::string& outDir, std::string& outError) {
+    constexpr int kFrames = 8;
+    constexpr int kCell = 96;
+    constexpr int kW = kFrames * kCell;
+    constexpr int kH = kCell;
+
+    TexturePtr stripTex(SDL_CreateTexture(renderer_.get(), SDL_PIXELFORMAT_ARGB8888,
+                                          SDL_TEXTUREACCESS_TARGET, kW, kH));
+    if (!stripTex) {
+        outError = "Failed to create animation strip texture";
+        return false;
+    }
+
+    auto saveStrip = [&](const std::string& filename) -> bool {
+        SDL_Surface* surf = SDL_CreateRGBSurfaceWithFormat(0, kW, kH, 32, SDL_PIXELFORMAT_ARGB8888);
+        if (surf == nullptr) return false;
+        const bool ok = (SDL_RenderReadPixels(renderer_.get(), nullptr, SDL_PIXELFORMAT_ARGB8888,
+                                              surf->pixels, surf->pitch) == 0) &&
+                        (SDL_SaveBMP(surf, filename.c_str()) == 0);
+        SDL_FreeSurface(surf);
+        return ok;
+    };
+
+    SDL_Texture* hitmanSil = assets_.texture("hitman_silencer");
+    SDL_Texture* hitmanHold = assets_.texture("hitman_hold");
+    SDL_Texture* softLight = assets_.texture("soft_light");
+
+    // 1. Walk strip: 8 frames of striding legs, bob & sway
+    SDL_SetRenderTarget(renderer_.get(), stripTex.get());
+    SDL_SetRenderDrawColor(renderer_.get(), 24, 34, 46, 255);
+    SDL_RenderClear(renderer_.get());
+    for (int i = 0; i < kFrames; ++i) {
+        const float phase = (static_cast<float>(i) / static_cast<float>(kFrames)) * 6.28318530f;
+        const float cx = static_cast<float>(i * kCell) + kCell * 0.5f;
+        const float cy = kCell * 0.5f;
+        drawStridingLegs(renderer_.get(), cx, cy, 0.0f, phase, 1.0f, 0.0f, 0.0f, 1.0f,
+                         SDL_Color{20, 24, 32, 255});
+        const int bob = static_cast<int>(std::lround(std::sin(phase * 2.0f) * 3.0f));
+        const double sway = static_cast<double>(std::sin(phase) * 7.0f);
+        SDL_Rect dst{static_cast<int>(cx) - 24, static_cast<int>(cy) - 24 + bob, 48, 48};
+        SDL_RenderCopyEx(renderer_.get(), hitmanSil, nullptr, &dst, sway, nullptr, SDL_FLIP_NONE);
+        SDL_SetRenderDrawColor(renderer_.get(), 65, 95, 125, 180);
+        SDL_Rect border{i * kCell, 0, kCell, kH};
+        SDL_RenderDrawRect(renderer_.get(), &border);
+    }
+    if (!saveStrip(outDir + "/walk_strip.bmp")) {
+        SDL_SetRenderTarget(renderer_.get(), nullptr);
+        outError = "Failed to save walk_strip.bmp";
+        return false;
+    }
+
+    // 2. Shoot strip: 8 frames of recoil, muzzle flash, tracer, and shell casing
+    SDL_SetRenderDrawColor(renderer_.get(), 24, 34, 46, 255);
+    SDL_RenderClear(renderer_.get());
+    for (int i = 0; i < kFrames; ++i) {
+        const float t = static_cast<float>(i) / static_cast<float>(kFrames - 1);
+        const float cx = static_cast<float>(i * kCell) + kCell * 0.42f;
+        const float cy = kCell * 0.5f;
+        const float recoil = (i >= 1 && i <= 3) ? -7.0f * (1.0f - static_cast<float>(i - 1) * 0.3f) : 0.0f;
+        drawStridingLegs(renderer_.get(), cx + recoil, cy, 0.0f, 0.5f, 0.2f, 0.0f, 0.0f, 1.0f,
+                         SDL_Color{20, 24, 32, 255});
+        SDL_Rect dst{static_cast<int>(cx + recoil) - 24, static_cast<int>(cy) - 24, 48, 48};
+        SDL_RenderCopyEx(renderer_.get(), hitmanSil, nullptr, &dst, 0.0, nullptr, SDL_FLIP_NONE);
+        if (i == 1 || i == 2) {
+            SDL_SetTextureColorMod(softLight, 255, 235, 130);
+            SDL_SetTextureAlphaMod(softLight, 230);
+            SDL_Rect fr{static_cast<int>(cx + recoil) + 12, static_cast<int>(cy) - 14, 28, 28};
+            SDL_RenderCopy(renderer_.get(), softLight, nullptr, &fr);
+            SDL_SetTextureAlphaMod(softLight, 255);
+        }
+        if (i >= 1) {
+            const float bx = cx + 22.0f + t * 28.0f;
+            SDL_SetRenderDrawColor(renderer_.get(), 150, 248, 255, 255);
+            SDL_Rect tr{static_cast<int>(bx), static_cast<int>(cy) - 2, 12, 4};
+            SDL_RenderFillRect(renderer_.get(), &tr);
+            SDL_SetRenderDrawColor(renderer_.get(), 230, 195, 75, 255);
+            SDL_Rect cas{static_cast<int>(cx - 4.0f), static_cast<int>(cy + 10.0f + t * 18.0f), 4, 3};
+            SDL_RenderFillRect(renderer_.get(), &cas);
+        }
+        SDL_SetRenderDrawColor(renderer_.get(), 65, 95, 125, 180);
+        SDL_Rect border{i * kCell, 0, kCell, kH};
+        SDL_RenderDrawRect(renderer_.get(), &border);
+    }
+    if (!saveStrip(outDir + "/shoot_strip.bmp")) {
+        SDL_SetRenderTarget(renderer_.get(), nullptr);
+        outError = "Failed to save shoot_strip.bmp";
+        return false;
+    }
+
+    // 3. Takedown strip: 8 frames of lunge + hitman_hold + sweeping knife slash arc
+    SDL_SetRenderDrawColor(renderer_.get(), 24, 34, 46, 255);
+    SDL_RenderClear(renderer_.get());
+    for (int i = 0; i < kFrames; ++i) {
+        const float prog = static_cast<float>(i) / static_cast<float>(kFrames - 1);
+        const float lunge = std::sin(prog * 3.14159265f) * 16.0f;
+        const float cx = static_cast<float>(i * kCell) + kCell * 0.38f + lunge;
+        const float cy = kCell * 0.5f;
+        drawStridingLegs(renderer_.get(), cx, cy, 0.0f, prog * 3.14f, 1.1f, 0.0f, 0.0f, 1.0f,
+                         SDL_Color{20, 24, 32, 255});
+        SDL_Rect dst{static_cast<int>(cx) - 24, static_cast<int>(cy) - 24, 48, 48};
+        SDL_RenderCopyEx(renderer_.get(), hitmanHold, nullptr, &dst, static_cast<double>(prog * 25.0f), nullptr, SDL_FLIP_NONE);
+        if (i >= 1) {
+            drawSlashArc(renderer_.get(), cx, cy, 0.0f, prog, 0.0f, 0.0f, 1.0f);
+        }
+        SDL_SetRenderDrawColor(renderer_.get(), 65, 95, 125, 180);
+        SDL_Rect border{i * kCell, 0, kCell, kH};
+        SDL_RenderDrawRect(renderer_.get(), &border);
+    }
+    const bool ok = saveStrip(outDir + "/takedown_strip.bmp");
+    SDL_SetRenderTarget(renderer_.get(), nullptr);
+    if (!ok) {
+        outError = "Failed to save takedown_strip.bmp";
+        return false;
+    }
+    return true;
+}
+
 bool Game::captureScreenshots(const std::string& outDir, std::string& outError) {
     try {
         std::filesystem::create_directories(outDir);
@@ -458,6 +685,10 @@ bool Game::captureScreenshots(const std::string& outDir, std::string& outError) 
             return false;
         }
         camera_.setZoom(1.25f);
+    }
+
+    if (!captureAnimationStrips(outDir, outError)) {
+        return false;
     }
 
     assets_.shutdown();
@@ -781,7 +1012,17 @@ void Game::tryTakedown() {
     if (idx < 0) {
         return;
     }
-    const Vec2 gc = guards_[static_cast<size_t>(idx)].center();
+    const Vec2 pc{playerRect_.x + playerRect_.w * 0.5f, playerRect_.y + playerRect_.h * 0.5f};
+    const auto& g = guards_[static_cast<size_t>(idx)];
+    const Vec2 gc = g.center();
+    const float dx = gc.x - pc.x;
+    const float dy = gc.y - pc.y;
+    const float len = std::sqrt(dx * dx + dy * dy);
+    if (len > 1e-3f) {
+        takedownLungeDir_ = Vec2{dx / len, dy / len};
+    }
+    takedownAnimTimer_ = 0.28f;
+    fallenBodies_.push_back(FallenBody{gc.x, gc.y, g.facingRad() + 1.57f, 10.0f, g.archetype()});
     guards_[static_cast<size_t>(idx)].takeDamage(9999);
     particles_.spawnBurst(gc.x, gc.y, 12, 110.0f, 0.35f, 4, SDL_Color{120, 235, 190, 255});
     assets_.playSfx("hit");
@@ -989,11 +1230,31 @@ void Game::update(float dt) {
     }
 
     if (isMoving) {
+        const float speedRatio = std::sqrt(playerVel_.x * playerVel_.x + playerVel_.y * playerVel_.y) / std::max(1.0f, playerSpeed_);
+        playerStridePhase_ += dt * (5.0f + speedRatio * 9.0f);
         footprintTimer_ -= dt;
         if (footprintTimer_ <= 0.0f) {
-            atmosphere_.addFootprint(playerCenter.x, playerCenter.y);
+            const float side = (std::sin(playerStridePhase_) >= 0.0f) ? 4.0f : -4.0f;
+            atmosphere_.addFootprint(playerCenter.x - aimDir_.y * side, playerCenter.y + aimDir_.x * side);
             footprintTimer_ = isSneaking ? 0.36f : 0.20f;
         }
+    }
+    takedownAnimTimer_ = std::max(0.0f, takedownAnimTimer_ - dt);
+    const float targetAimRad = std::atan2(aimDir_.y, aimDir_.x);
+    playerVisualAngleRad_ = rotateAngleSmooth(playerVisualAngleRad_, targetAimRad, dt * 14.0f);
+
+    for (auto& fb : fallenBodies_) {
+        fb.life -= dt;
+    }
+    fallenBodies_.erase(
+        std::remove_if(fallenBodies_.begin(), fallenBodies_.end(), [](const FallenBody& b) { return b.life <= 0.0f; }),
+        fallenBodies_.end());
+
+    struct GuardSnap { Vec2 pos; float ang; GuardArchetype arch; bool wasAlive; };
+    std::vector<GuardSnap> preCombatSnaps;
+    preCombatSnaps.reserve(guards_.size());
+    for (const auto& g : guards_) {
+        preCombatSnaps.push_back(GuardSnap{g.center(), g.facingRad(), g.archetype(), g.isAlive()});
     }
 
     const float moveNoise = isMoving ? (isSneaking ? 35.0f : (isSprinting ? 260.0f : 155.0f)) : 0.0f;
@@ -1002,6 +1263,23 @@ void Game::update(float dt) {
 
     const CombatStepEvents events = combat_.update(
         dt, grid, playerRect_, playerCenter, guards_, stateManager_.state() == GameState::Combat, &props_);
+
+    if (events.guardKilled) {
+        for (const auto& snap : preCombatSnaps) {
+            if (!snap.wasAlive) continue;
+            bool stillPresent = false;
+            for (const auto& g : guards_) {
+                const Vec2 gc = g.center();
+                if ((gc.x - snap.pos.x) * (gc.x - snap.pos.x) + (gc.y - snap.pos.y) * (gc.y - snap.pos.y) < 400.0f) {
+                    stillPresent = true;
+                    break;
+                }
+            }
+            if (!stillPresent) {
+                fallenBodies_.push_back(FallenBody{snap.pos.x, snap.pos.y, snap.ang + 1.57f, 10.0f, snap.arch});
+            }
+        }
+    }
 
     if (events.explosionTriggered) {
         assets_.playSfx("explosion");
@@ -1234,8 +1512,27 @@ void Game::renderFrame() {
         }
     }
 
-    // LAYER 2: Ground details (footprints, casings, critters, extraction pad)
+    // LAYER 2: Ground details (footprints, casings, critters, fallen bodies + stains, extraction pad)
     atmosphere_.renderWorld(renderer_.get(), camX, camY, zoom);
+    for (const auto& fb : fallenBodies_) {
+        const float fade = std::clamp(fb.life / 3.0f, 0.0f, 1.0f);
+        if (shadowTex != nullptr) {
+            SDL_SetTextureColorMod(shadowTex, 150, 18, 28);
+            SDL_SetTextureAlphaMod(shadowTex, static_cast<Uint8>(fade * 190.0f));
+            const SDL_Rect stain = worldToScreenRect(fb.x - 18.0f, fb.y - 14.0f, 36.0f, 28.0f, camX, camY, zoom);
+            SDL_RenderCopy(renderer_.get(), shadowTex, nullptr, &stain);
+            SDL_SetTextureColorMod(shadowTex, 255, 255, 255);
+            SDL_SetTextureAlphaMod(shadowTex, 255);
+        }
+        SDL_Texture* fTex = assets_.texture(guardTextureKey(fb.archetype));
+        SDL_SetTextureColorMod(fTex, 130, 120, 125);
+        SDL_SetTextureAlphaMod(fTex, static_cast<Uint8>(fade * 210.0f));
+        const SDL_Rect fr = worldToScreenRect(fb.x - 20.0f, fb.y - 20.0f, 40.0f, 40.0f, camX, camY, zoom);
+        SDL_RenderCopyEx(renderer_.get(), fTex, nullptr, &fr,
+                         static_cast<double>(fb.angleRad) * (180.0 / 3.141592653589793), nullptr, SDL_FLIP_NONE);
+        SDL_SetTextureAlphaMod(fTex, 255);
+        SDL_SetTextureColorMod(fTex, 255, 255, 255);
+    }
     renderExtraction(camX, camY, zoom);
 
     // LAYER 3: Drop shadows under walls, props, pickups, guards, player
@@ -1345,35 +1642,69 @@ void Game::renderFrame() {
     std::sort(charOrder.begin(), charOrder.end(),
               [](const CharDrawItem& a, const CharDrawItem& b) { return a.sortY < b.sortY; });
 
-    SDL_Texture* guardTex = assets_.texture("guard");
     const auto& pStats = combat_.player();
     const float walkSpeed = std::sqrt(playerVel_.x * playerVel_.x + playerVel_.y * playerVel_.y);
-    const float bobY = (walkSpeed > 20.0f) ? std::sin(animClock_ * 14.0f) * 2.0f : 0.0f;
-    const float recoilX = -aimDir_.x * playerRecoil_;
-    const float recoilY = -aimDir_.y * playerRecoil_;
+    const float pSpeedRatio = std::clamp(walkSpeed / std::max(1.0f, playerSpeed_), 0.0f, 1.3f);
+    const float bobY = (walkSpeed > 20.0f) ? std::sin(playerStridePhase_ * 2.0f) * 2.2f : 0.0f;
+    const float swayDeg = (walkSpeed > 20.0f) ? std::sin(playerStridePhase_) * 4.5f * pSpeedRatio : 0.0f;
+    const float lungeFrac = (takedownAnimTimer_ > 0.0f) ? std::sin((takedownAnimTimer_ / 0.28f) * 3.14159265f) * 14.0f : 0.0f;
+    const float recoilX = -aimDir_.x * playerRecoil_ + takedownLungeDir_.x * lungeFrac;
+    const float recoilY = -aimDir_.y * playerRecoil_ + takedownLungeDir_.y * lungeFrac;
 
     for (const auto& item : charOrder) {
         if (item.guardIndex >= 0) {
-            const auto& guard = guards_[static_cast<size_t>(item.guardIndex)];
+            const size_t gi = static_cast<size_t>(item.guardIndex);
+            const auto& guard = guards_[gi];
             const NS_RectF gr = guard.rect();
+            const float gcx = gr.x + gr.w * 0.5f;
+            const float gcy = gr.y + gr.h * 0.5f;
+
+            // Striding legs under non-drone guards
+            if (guard.archetype() != GuardArchetype::Drone) {
+                const float gSpeed = (guard.alertState() == AlertState::Idle) ? 0.15f : 0.75f;
+                drawStridingLegs(renderer_.get(), gcx, gcy, guard.facingRad(),
+                                 animClock_ * 7.5f + static_cast<float>(gi) * 1.7f,
+                                 gSpeed, camX, camY, zoom, SDL_Color{28, 36, 46, 255});
+            }
+
+            SDL_Texture* gTex = assets_.texture(guardTextureKey(guard.archetype()));
             const SDL_Color col = guard.hitFlashActive()
                                       ? SDL_Color{255, 255, 255, 255}
-                                      : colorForAlertState(guard.alertState());
-            const float drawSz = std::max(gr.w, gr.h) * 1.45f;
+                                      : (guard.alertState() == AlertState::Combat
+                                             ? SDL_Color{255, 195, 195, 255}
+                                             : SDL_Color{235, 245, 240, 255});
+            const float drawSz = std::max(gr.w, gr.h) * 1.45f * guardScaleFactor(guard.archetype());
             const SDL_Rect guardDraw = worldToScreenRect(
-                gr.x + gr.w * 0.5f - drawSz * 0.5f,
-                gr.y + gr.h * 0.5f - drawSz * 0.5f,
-                drawSz, drawSz, camX, camY, zoom);
-            SDL_SetTextureColorMod(guardTex, col.r, col.g, col.b);
+                gcx - drawSz * 0.5f, gcy - drawSz * 0.5f, drawSz, drawSz, camX, camY, zoom);
+            SDL_SetTextureColorMod(gTex, col.r, col.g, col.b);
             const double angleDeg = static_cast<double>(guard.facingRad()) * (180.0 / 3.141592653589793);
-            SDL_RenderCopyEx(renderer_.get(), guardTex, nullptr, &guardDraw, angleDeg, nullptr, SDL_FLIP_NONE);
+            SDL_RenderCopyEx(renderer_.get(), gTex, nullptr, &guardDraw, angleDeg, nullptr, SDL_FLIP_NONE);
+            SDL_SetTextureColorMod(gTex, 255, 255, 255);
+
+            // Guard alert ? / ! and pair-chat ... indicators
+            if (guard.alertState() == AlertState::Suspicious) {
+                BitmapFont::drawText(renderer_.get(), "?", guardDraw.x + guardDraw.w / 2 - 4,
+                                     guardDraw.y - 16, 2, SDL_Color{255, 225, 70, 255});
+            } else if (guard.alertState() == AlertState::Alert || guard.alertState() == AlertState::Combat) {
+                BitmapFont::drawText(renderer_.get(), "!", guardDraw.x + guardDraw.w / 2 - 4,
+                                     guardDraw.y - 16, 2, SDL_Color{255, 75, 75, 255});
+            } else {
+                for (size_t oj = 0; oj < guards_.size(); ++oj) {
+                    if (oj == gi) continue;
+                    const Vec2 oc = guards_[oj].center();
+                    if ((oc.x - gcx) * (oc.x - gcx) + (oc.y - gcy) * (oc.y - gcy) < 96.0f * 96.0f) {
+                        BitmapFont::drawText(renderer_.get(), "...", guardDraw.x + guardDraw.w / 2 - 9,
+                                             guardDraw.y - 12, 1, SDL_Color{200, 225, 245, 220});
+                        break;
+                    }
+                }
+            }
 
             if (guard.isShielded() && softLightTex != nullptr) {
                 SDL_SetTextureColorMod(softLightTex, 75, 215, 255);
                 SDL_SetTextureAlphaMod(softLightTex, 120);
                 const SDL_Rect aura = worldToScreenRect(
-                    gr.x + gr.w * 0.5f - drawSz * 0.8f,
-                    gr.y + gr.h * 0.5f - drawSz * 0.8f,
+                    gcx - drawSz * 0.8f, gcy - drawSz * 0.8f,
                     drawSz * 1.6f, drawSz * 1.6f, camX, camY, zoom);
                 SDL_RenderCopy(renderer_.get(), softLightTex, nullptr, &aura);
                 SDL_SetTextureAlphaMod(softLightTex, 255);
@@ -1390,21 +1721,41 @@ void Game::renderFrame() {
                 SDL_RenderFillRect(renderer_.get(), &hpFill);
             }
         } else {
+            const float pcx = playerRect_.x + playerRect_.w * 0.5f + recoilX;
+            const float pcy = playerRect_.y + playerRect_.h * 0.5f + recoilY;
+            drawStridingLegs(renderer_.get(), pcx, pcy, playerVisualAngleRad_,
+                             playerStridePhase_, pSpeedRatio, camX, camY, zoom, SDL_Color{24, 28, 36, 255});
+
             const float pDrawSz = std::max(playerRect_.w, playerRect_.h) * 1.45f;
             const SDL_Rect playerDraw = worldToScreenRect(
-                playerRect_.x + playerRect_.w * 0.5f - pDrawSz * 0.5f + recoilX,
-                playerRect_.y + playerRect_.h * 0.5f - pDrawSz * 0.5f + bobY + recoilY,
-                pDrawSz, pDrawSz, camX, camY, zoom);
-            SDL_Texture* playerTex = assets_.texture("player");
+                pcx - pDrawSz * 0.5f, pcy - pDrawSz * 0.5f + bobY, pDrawSz, pDrawSz, camX, camY, zoom);
+
+            const char* pPoseKey = "hitman_silencer";
+            if (takedownAnimTimer_ > 0.0f) {
+                pPoseKey = "hitman_hold";
+            } else if (pStats.ammo == 0) {
+                pPoseKey = "hitman_reload";
+            } else if (pStats.weapon == WeaponType::Rifle) {
+                pPoseKey = "hitman_machine";
+            } else if (pStats.weapon == WeaponType::Shotgun) {
+                pPoseKey = "hitman_gun";
+            }
+            SDL_Texture* playerTex = assets_.texture(pPoseKey);
             if (pStats.hitFlashTimer > 0.0f) {
                 SDL_SetTextureColorMod(playerTex, 255, 110, 110);
             } else {
                 SDL_SetTextureColorMod(playerTex, 255, 255, 255);
             }
-            const double aimDeg = std::atan2(static_cast<double>(aimDir_.y),
-                                             static_cast<double>(aimDir_.x)) *
-                                  (180.0 / 3.141592653589793);
+            const double aimDeg = static_cast<double>(playerVisualAngleRad_) * (180.0 / 3.141592653589793) +
+                                  static_cast<double>(swayDeg);
             SDL_RenderCopyEx(renderer_.get(), playerTex, nullptr, &playerDraw, aimDeg, nullptr, SDL_FLIP_NONE);
+
+            if (takedownAnimTimer_ > 0.0f) {
+                const float progress = 1.0f - (takedownAnimTimer_ / 0.28f);
+                drawSlashArc(renderer_.get(), pcx, pcy,
+                             std::atan2(takedownLungeDir_.y, takedownLungeDir_.x),
+                             progress, camX, camY, zoom);
+            }
         }
     }
 

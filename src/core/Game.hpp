@@ -46,6 +46,14 @@ struct WorldLaser {
     bool disabled = false;
 };
 
+struct FallenBody {
+    float x = 0.0f;
+    float y = 0.0f;
+    float angleRad = 0.0f;
+    float life = 10.0f;
+    GuardArchetype archetype = GuardArchetype::Patrol;
+};
+
 /**
  * Owns the SDL window, renderer, camera, 60 FPS loop, menus, stealth AI, combat, puzzles, and saves.
  */
@@ -61,6 +69,7 @@ private:
     void startNewGame();
     void continueGame();
     bool saveCurrentRenderBmp(const std::string& filePath);
+    bool captureAnimationStrips(const std::string& outDir, std::string& outError);
 
     void handleEvents();
     void handleMenuEvent(const SDL_Event& event);
@@ -109,6 +118,10 @@ private:
     float levelElapsedSec_ = 0.0f;
     int levelDetections_ = 0;
     float animClock_ = 0.0f;
+    float playerStridePhase_ = 0.0f;
+    float playerVisualAngleRad_ = 0.0f;
+    float takedownAnimTimer_ = 0.0f;
+    Vec2 takedownLungeDir_{1.0f, 0.0f};
     float footprintTimer_ = 0.0f;
     float ambientBarkTimer_ = 6.0f;
     float playerRecoil_ = 0.0f;
@@ -149,6 +162,7 @@ private:
     Vec2 aimDir_{1.0f, 0.0f};
 
     std::vector<Guard> guards_;
+    std::vector<FallenBody> fallenBodies_;
 };
 
 }  // namespace neurostrike
