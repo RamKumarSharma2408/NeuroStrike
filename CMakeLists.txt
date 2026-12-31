@@ -23,6 +23,9 @@ add_library(neurostrike_puzzle STATIC
     src/puzzle/WireMatchPuzzle.cpp
     src/puzzle/CircuitReroutePuzzle.cpp
     src/puzzle/PatternSyncPuzzle.cpp
+    src/puzzle/KeypadMemoryPuzzle.cpp
+    src/puzzle/FrequencyTuningPuzzle.cpp
+    src/puzzle/BombDefusePuzzle.cpp
     src/puzzle/ArithmeticPuzzle.cpp
     src/puzzle/CipherPuzzle.cpp
     src/puzzle/LogicGridPuzzle.cpp
@@ -162,3 +165,14 @@ target_link_libraries(neurostrike_upgrade_tests PRIVATE
     neurostrike_combat
 )
 add_test(NAME neurostrike_upgrade_tests COMMAND neurostrike_upgrade_tests)
+
+add_executable(neurostrike_reachability_tests
+    tests/test_reachability.cpp
+)
+target_compile_definitions(neurostrike_reachability_tests PRIVATE
+    NEUROSTRIKE_SOURCE_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
+)
+target_link_libraries(neurostrike_reachability_tests PRIVATE
+    neurostrike_world
+)
+add_test(NAME neurostrike_reachability_tests COMMAND neurostrike_reachability_tests)

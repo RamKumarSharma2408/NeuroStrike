@@ -1,9 +1,13 @@
+#include "puzzle/BombDefusePuzzle.hpp"
 #include "puzzle/CircuitReroutePuzzle.hpp"
+#include "puzzle/FrequencyTuningPuzzle.hpp"
+#include "puzzle/KeypadMemoryPuzzle.hpp"
 #include "puzzle/MissionPuzzleFactory.hpp"
 #include "puzzle/PatternSyncPuzzle.hpp"
 #include "puzzle/WireMatchPuzzle.hpp"
 
 #include "TestMacros.hpp"
+#include <cmath>
 #include <iostream>
 #include <string>
 
@@ -163,11 +167,69 @@ void testMissionPuzzleFactoryJson() {
 
 }  // namespace
 
+void testNewMissionPuzzlesWinLoseTimeout() {
+    // 1. KeypadMemoryPuzzle
+    neurostrike::KeypadMemoryPuzzle kp;
+    kp.configure(20.0f);
+    kp.start(1);
+    kp.update(3.0f);  // finish memorize phase
+    TEST_CHECK(!kp.isMemorizing());
+    const neurostrike::PuzzleKey keys[4] = {
+        neurostrike::PuzzleKey::Num1, neurostrike::PuzzleKey::Num2,
+        neurostrike::PuzzleKey::Num3, neurostrike::PuzzleKey::Num4
+    };
+    for (int d : kp.sequence()) {
+        kp.handleInput({false, 0, 0, keys[d - 1], '\0'});
+    }
+    TEST_CHECK(kp.status() == neurostrike::PuzzleStatus::Won);
+
+    kp.start(1);
+    kp.update(3.0f);
+    const int wrongDigit = (kp.sequence()[0] % 4) + 1;
+    kp.handleInput({false, 0, 0, keys[wrongDigit - 1], '\0'});
+    TEST_CHECK(kp.status() == neurostrike::PuzzleStatus::Lost);
+
+    // 2. FrequencyTuningPuzzle
+    neurostrike::FrequencyTuningPuzzle fp;
+    fp.configure(20.0f);
+    fp.start(1);
+    for (int b = 0; b < 3; ++b) {
+        const float target = fp.targetValue(b);
+        for (int step = 0; step < 20; ++step) {
+            if (std::fabs(fp.barValue(b) - target) <= fp.tolerance()) break;
+            fp.handleInput({false, 0, 0,
+                            (fp.barValue(b) < target) ? neurostrike::PuzzleKey::Up
+                                                      : neurostrike::PuzzleKey::Down,
+                            '\0'});
+        }
+        fp.handleInput({false, 0, 0, neurostrike::PuzzleKey::Right, '\0'});
+    }
+    TEST_CHECK(fp.status() == neurostrike::PuzzleStatus::Won);
+
+    fp.start(1);
+    fp.update(25.0f);
+    TEST_CHECK(fp.status() == neurostrike::PuzzleStatus::TimedOut);
+
+    // 3. BombDefusePuzzle
+    neurostrike::BombDefusePuzzle bp;
+    bp.configure(16.0f);
+    bp.start(1);
+    for (int idx : bp.expectedOrder()) {
+        bp.handleInput({false, 0, 0, keys[idx], '\0'});
+    }
+    TEST_CHECK(bp.status() == neurostrike::PuzzleStatus::Won);
+
+    bp.start(1);
+    bp.handleInput({false, 0, 0, keys[(bp.expectedOrder()[0] + 1) % 4], '\0'});
+    TEST_CHECK(bp.status() == neurostrike::PuzzleStatus::Lost);
+}
+
 int main() {
     testWireMatchWinLoseTimeout();
     testCircuitRerouteSolvableWinAndTimeout();
     testPatternSyncWinLoseTimeoutAndEscTimer();
     testMissionPuzzleFactoryJson();
+    testNewMissionPuzzlesWinLoseTimeout();
     std::cout << "All Milestone 4 mission puzzle tests passed!\n";
     return 0;
 }

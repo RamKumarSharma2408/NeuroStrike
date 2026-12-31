@@ -34,6 +34,23 @@ struct UpgradeStationDef {
     int difficulty = 1;
 };
 
+struct SecurityCameraDef {
+    int tileX = 1;
+    int tileY = 1;
+    float baseAngleDeg = 0.0f;
+    float sweepDeg = 70.0f;
+    float sweepSpeed = 1.0f;
+    float range = 260.0f;
+    float fovDeg = 55.0f;
+};
+
+struct LaserGridDef {
+    int tileX = 1;
+    int tileY = 1;
+    float period = 3.5f;
+    float onDuration = 2.0f;
+};
+
 /**
  * Loads and stores a 2D tile-based level, guard patrols, combat tuning, pickups, and interactables.
  */
@@ -50,11 +67,14 @@ public:
     int extractionTileX() const { return extractionTileX_; }
     int extractionTileY() const { return extractionTileY_; }
     const std::string& tutorialText() const { return tutorialText_; }
+    const std::string& briefingText() const { return briefingText_; }
     const std::vector<GuardSpawnDef>& guardSpawns() const { return guardSpawns_; }
     const CombatConfig& combatConfig() const { return combatConfig_; }
     const std::vector<PickupDef>& pickupDefs() const { return pickupDefs_; }
     const std::vector<InteractableDef>& interactableDefs() const { return interactables_; }
     const std::vector<UpgradeStationDef>& upgradeStationDefs() const { return upgradeStations_; }
+    const std::vector<SecurityCameraDef>& cameraDefs() const { return cameras_; }
+    const std::vector<LaserGridDef>& laserDefs() const { return lasers_; }
 
     int tileAt(int tx, int ty) const;
     void setTileAt(int tx, int ty, int value);
@@ -70,12 +90,15 @@ private:
     int extractionTileX_ = 1;
     int extractionTileY_ = 1;
     std::string tutorialText_;
+    std::string briefingText_;
     std::vector<int> tiles_;
     std::vector<GuardSpawnDef> guardSpawns_;
     CombatConfig combatConfig_;
     std::vector<PickupDef> pickupDefs_;
     std::vector<InteractableDef> interactables_;
     std::vector<UpgradeStationDef> upgradeStations_;
+    std::vector<SecurityCameraDef> cameras_;
+    std::vector<LaserGridDef> lasers_;
 };
 
 }  // namespace neurostrike

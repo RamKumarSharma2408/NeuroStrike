@@ -1,8 +1,9 @@
 {
-  "name": "Outpost Alpha - Sector B",
+  "name": "Mission 1: Perimeter",
   "tileSize": 48,
   "width": 36,
   "height": 24,
+  "briefing": "CIPHER: BREACH THE OUTER PERIMETER, HACK COMMS, AND SILENCE THE ALARM.",
   "playerSpawn": {
     "x": 2,
     "y": 2

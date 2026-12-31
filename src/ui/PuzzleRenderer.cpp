@@ -1,7 +1,10 @@
 #include "ui/PuzzleRenderer.hpp"
 #include "puzzle/ArithmeticPuzzle.hpp"
+#include "puzzle/BombDefusePuzzle.hpp"
 #include "puzzle/CipherPuzzle.hpp"
 #include "puzzle/CircuitReroutePuzzle.hpp"
+#include "puzzle/FrequencyTuningPuzzle.hpp"
+#include "puzzle/KeypadMemoryPuzzle.hpp"
 #include "puzzle/LogicGridPuzzle.hpp"
 #include "puzzle/PatternSyncPuzzle.hpp"
 #include "puzzle/WireMatchPuzzle.hpp"
@@ -173,6 +176,90 @@ void renderLogicGrid(SDL_Renderer* renderer, const LogicGridPuzzle& puzzle, cons
     }
 }
 
+void renderKeypadMemory(SDL_Renderer* renderer, const KeypadMemoryPuzzle& puzzle, const SDL_Rect& panel) {
+    const auto& seq = puzzle.sequence();
+    std::string display;
+    for (int i = 0; i < 4; ++i) {
+        if (i > 0) display += " - ";
+        if (puzzle.isMemorizing() || i < puzzle.enteredCount()) {
+            display += std::to_string(seq[static_cast<size_t>(i)]);
+        } else {
+            display += "*";
+        }
+    }
+    const int dw = BitmapFont::textWidth(display, 3);
+    BitmapFont::drawText(renderer, display, panel.x + (panel.w - dw) / 2, panel.y + 115, 3,
+                         puzzle.isMemorizing() ? SDL_Color{255, 225, 95, 255}
+                                               : SDL_Color{110, 235, 175, 255});
+
+    constexpr int kBtnW = 86;
+    constexpr int kGap = 16;
+    const int startX = panel.x + (panel.w - (4 * kBtnW + 3 * kGap)) / 2;
+    const int btnY = panel.y + 185;
+    for (int i = 0; i < 4; ++i) {
+        SDL_Rect btn{startX + i * (kBtnW + kGap), btnY, kBtnW, 64};
+        SDL_SetRenderDrawColor(renderer, puzzle.isMemorizing() ? 26 : 36, 46, 62, 255);
+        SDL_RenderFillRect(renderer, &btn);
+        SDL_SetRenderDrawColor(renderer, 95, 195, 235, 255);
+        SDL_RenderDrawRect(renderer, &btn);
+        BitmapFont::drawText(renderer, std::to_string(i + 1), btn.x + 36, btn.y + 22, 3,
+                             SDL_Color{235, 245, 255, 255});
+    }
+}
+
+void renderFrequencyTuning(SDL_Renderer* renderer, const FrequencyTuningPuzzle& puzzle, const SDL_Rect& panel) {
+    constexpr int kBarW = 70;
+    constexpr int kGap = 45;
+    const int startX = panel.x + (panel.w - (3 * kBarW + 2 * kGap)) / 2;
+    const int topY = panel.y + 105;
+    constexpr int kBarH = 160;
+
+    for (int i = 0; i < 3; ++i) {
+        const int bx = startX + i * (kBarW + kGap);
+        SDL_Rect bg{bx, topY, kBarW, kBarH};
+        SDL_SetRenderDrawColor(renderer, 25, 32, 44, 255);
+        SDL_RenderFillRect(renderer, &bg);
+        SDL_SetRenderDrawColor(renderer, (puzzle.selectedBar() == i) ? 255 : 90,
+                               (puzzle.selectedBar() == i) ? 225 : 130, 110, 255);
+        SDL_RenderDrawRect(renderer, &bg);
+
+        const float val = puzzle.barValue(i);
+        const int fillH = static_cast<int>(std::lround(val * static_cast<float>(kBarH)));
+        SDL_Rect fill{bx + 4, topY + kBarH - fillH, kBarW - 8, fillH};
+        const bool aligned = std::fabs(val - puzzle.targetValue(i)) <= puzzle.tolerance();
+        SDL_SetRenderDrawColor(renderer, aligned ? 75 : 80, aligned ? 225 : 175, aligned ? 130 : 240, 220);
+        SDL_RenderFillRect(renderer, &fill);
+
+        const int targetY = topY + kBarH - static_cast<int>(std::lround(puzzle.targetValue(i) * static_cast<float>(kBarH)));
+        SDL_Rect marker{bx - 4, targetY - 3, kBarW + 8, 6};
+        SDL_SetRenderDrawColor(renderer, 95, 245, 130, 255);
+        SDL_RenderFillRect(renderer, &marker);
+    }
+}
+
+void renderBombDefuse(SDL_Renderer* renderer, const BombDefusePuzzle& puzzle, const SDL_Rect& panel) {
+    BitmapFont::drawText(renderer, puzzle.ruleText(), panel.x + 28, panel.y + 92, 1,
+                         SDL_Color{255, 215, 100, 255});
+    const char* names[4] = {"1: RED WIRE", "2: BLUE WIRE", "3: GOLD WIRE", "4: GREEN WIRE"};
+    for (int i = 0; i < 4; ++i) {
+        SDL_Rect row{panel.x + 40, panel.y + 128 + i * 44, panel.w - 80, 34};
+        const SDL_Color c = wirePalette(i);
+        if (puzzle.isCut(i)) {
+            SDL_SetRenderDrawColor(renderer, 35, 40, 48, 200);
+            SDL_RenderFillRect(renderer, &row);
+            BitmapFont::drawText(renderer, std::string(names[i]) + " [CUT]", row.x + 14, row.y + 10, 2,
+                                 SDL_Color{120, 140, 150, 220});
+        } else {
+            SDL_SetRenderDrawColor(renderer, c.r / 2, c.g / 2, c.b / 2, 240);
+            SDL_RenderFillRect(renderer, &row);
+            SDL_SetRenderDrawColor(renderer, c.r, c.g, c.b, 255);
+            SDL_RenderDrawRect(renderer, &row);
+            BitmapFont::drawText(renderer, names[i], row.x + 14, row.y + 10, 2,
+                                 SDL_Color{245, 250, 255, 255});
+        }
+    }
+}
+
 }  // namespace
 
 SDL_Rect PuzzleRenderer::panelRectFor(const Puzzle& puzzle, int viewW, int viewH) {
@@ -190,6 +277,18 @@ SDL_Rect PuzzleRenderer::panelRectFor(const Puzzle& puzzle, int viewW, int viewH
         case MissionPuzzleType::PatternSync:
             w = PatternSyncPuzzle::kPanelW;
             h = PatternSyncPuzzle::kPanelH;
+            break;
+        case MissionPuzzleType::KeypadMemory:
+            w = KeypadMemoryPuzzle::kPanelW;
+            h = KeypadMemoryPuzzle::kPanelH;
+            break;
+        case MissionPuzzleType::FrequencyTuning:
+            w = FrequencyTuningPuzzle::kPanelW;
+            h = FrequencyTuningPuzzle::kPanelH;
+            break;
+        case MissionPuzzleType::BombDefuse:
+            w = BombDefusePuzzle::kPanelW;
+            h = BombDefusePuzzle::kPanelH;
             break;
         case MissionPuzzleType::Arithmetic:
             w = ArithmeticPuzzle::kPanelW;
@@ -250,6 +349,15 @@ void PuzzleRenderer::render(SDL_Renderer* renderer, const Puzzle& puzzle, int vi
             break;
         case MissionPuzzleType::PatternSync:
             renderPatternSync(renderer, static_cast<const PatternSyncPuzzle&>(puzzle), panel);
+            break;
+        case MissionPuzzleType::KeypadMemory:
+            renderKeypadMemory(renderer, static_cast<const KeypadMemoryPuzzle&>(puzzle), panel);
+            break;
+        case MissionPuzzleType::FrequencyTuning:
+            renderFrequencyTuning(renderer, static_cast<const FrequencyTuningPuzzle&>(puzzle), panel);
+            break;
+        case MissionPuzzleType::BombDefuse:
+            renderBombDefuse(renderer, static_cast<const BombDefusePuzzle&>(puzzle), panel);
             break;
         case MissionPuzzleType::Arithmetic: {
             const auto& ap = static_cast<const ArithmeticPuzzle&>(puzzle);

@@ -30,7 +30,7 @@ bool SaveManager::load(const std::string& path, SaveData& outData) {
 
     try {
         if (root.contains("currentLevel") && root.at("currentLevel").is_number_integer()) {
-            outData.currentLevel = std::clamp(root.at("currentLevel").get<int>(), 1, 2);
+            outData.currentLevel = std::clamp(root.at("currentLevel").get<int>(), 1, 5);
         }
         if (root.contains("sfxVolume") && root.at("sfxVolume").is_number_integer()) {
             outData.sfxVolume = std::clamp(root.at("sfxVolume").get<int>(), 0, 100);
@@ -68,7 +68,7 @@ bool SaveManager::save(const std::string& path, const SaveData& data) {
         }
 
         nlohmann::json root;
-        root["currentLevel"] = std::clamp(data.currentLevel, 1, 2);
+        root["currentLevel"] = std::clamp(data.currentLevel, 1, 5);
         root["sfxVolume"] = std::clamp(data.sfxVolume, 0, 100);
         root["musicVolume"] = std::clamp(data.musicVolume, 0, 100);
         root["unlockedUpgrades"] = data.unlockedUpgrades;

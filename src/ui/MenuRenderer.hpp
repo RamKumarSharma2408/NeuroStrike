@@ -35,6 +35,12 @@ public:
                                     int viewH,
                                     int completedLevel,
                                     bool isCampaignEnd);
+
+    static void renderBriefing(SDL_Renderer* renderer,
+                               int viewW,
+                               int viewH,
+                               const std::string& levelName,
+                               const std::string& briefingText);
 };
 
 }  // namespace neurostrike

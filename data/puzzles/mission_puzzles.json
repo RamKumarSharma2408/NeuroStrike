@@ -11,5 +11,14 @@
     "barSpeed": 1.15,
     "zoneWidth": 0.22,
     "timerLimit": 16.0
+  },
+  "keypad_memory": {
+    "timerLimit": 20.0
+  },
+  "frequency_tuning": {
+    "timerLimit": 22.0
+  },
+  "bomb_defuse": {
+    "timerLimit": 16.0
   }
 }

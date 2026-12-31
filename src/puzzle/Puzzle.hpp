@@ -16,6 +16,9 @@ enum class MissionPuzzleType {
     WireMatch,
     CircuitReroute,
     PatternSync,
+    KeypadMemory,
+    FrequencyTuning,
+    BombDefuse,
     Arithmetic,
     Cipher,
     LogicGrid

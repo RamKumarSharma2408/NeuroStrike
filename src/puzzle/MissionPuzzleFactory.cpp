@@ -1,7 +1,10 @@
 #include "puzzle/MissionPuzzleFactory.hpp"
 #include "puzzle/ArithmeticPuzzle.hpp"
+#include "puzzle/BombDefusePuzzle.hpp"
 #include "puzzle/CipherPuzzle.hpp"
 #include "puzzle/CircuitReroutePuzzle.hpp"
+#include "puzzle/FrequencyTuningPuzzle.hpp"
+#include "puzzle/KeypadMemoryPuzzle.hpp"
 #include "puzzle/PatternSyncPuzzle.hpp"
 #include "puzzle/WireMatchPuzzle.hpp"
 
@@ -42,6 +45,15 @@ bool MissionPuzzleFactory::loadConfig(const std::string& path, std::string& outE
         config_.syncZoneWidth = p.value("zoneWidth", config_.syncZoneWidth);
         config_.syncTimer = p.value("timerLimit", config_.syncTimer);
     }
+    if (root.contains("keypad_memory")) {
+        config_.keypadTimer = root.at("keypad_memory").value("timerLimit", config_.keypadTimer);
+    }
+    if (root.contains("frequency_tuning")) {
+        config_.freqTimer = root.at("frequency_tuning").value("timerLimit", config_.freqTimer);
+    }
+    if (root.contains("bomb_defuse")) {
+        config_.bombTimer = root.at("bomb_defuse").value("timerLimit", config_.bombTimer);
+    }
 
     return true;
 }
@@ -70,6 +82,21 @@ std::unique_ptr<Puzzle> MissionPuzzleFactory::create(MissionPuzzleType type) con
         case MissionPuzzleType::PatternSync: {
             auto p = std::make_unique<PatternSyncPuzzle>();
             p->configure(config_.syncRequiredHits, config_.syncBarSpeed, config_.syncZoneWidth, config_.syncTimer);
+            return p;
+        }
+        case MissionPuzzleType::KeypadMemory: {
+            auto p = std::make_unique<KeypadMemoryPuzzle>();
+            p->configure(config_.keypadTimer);
+            return p;
+        }
+        case MissionPuzzleType::FrequencyTuning: {
+            auto p = std::make_unique<FrequencyTuningPuzzle>();
+            p->configure(config_.freqTimer);
+            return p;
+        }
+        case MissionPuzzleType::BombDefuse: {
+            auto p = std::make_unique<BombDefusePuzzle>();
+            p->configure(config_.bombTimer);
             return p;
         }
         case MissionPuzzleType::Arithmetic:

@@ -149,4 +149,39 @@ void MenuRenderer::renderLevelComplete(SDL_Renderer* renderer,
     drawButton(renderer, rects[0], isCampaignEnd ? "MAIN MENU" : "NEXT LEVEL", true, true);
 }
 
+void MenuRenderer::renderBriefing(SDL_Renderer* renderer,
+                                  int viewW,
+                                  int viewH,
+                                  const std::string& levelName,
+                                  const std::string& briefingText) {
+    SDL_SetRenderDrawColor(renderer, 12, 16, 22, 255);
+    SDL_RenderClear(renderer);
+
+    const int titleW = BitmapFont::textWidth(levelName, 3);
+    BitmapFont::drawText(renderer, levelName, (viewW - titleW) / 2, viewH / 2 - 140, 3,
+                         SDL_Color{105, 225, 255, 255});
+
+    // Word-wrap briefing text at ~56 chars per line
+    std::vector<std::string> lines;
+    std::string cur;
+    for (size_t i = 0; i < briefingText.size(); ++i) {
+        cur.push_back(briefingText[i]);
+        if (cur.size() >= 54 && briefingText[i] == ' ') {
+            lines.push_back(cur);
+            cur.clear();
+        }
+    }
+    if (!cur.empty()) lines.push_back(cur);
+
+    int y = viewH / 2 - 60;
+    for (const auto& line : lines) {
+        const int lw = BitmapFont::textWidth(line, 2);
+        BitmapFont::drawText(renderer, line, (viewW - lw) / 2, y, 2, SDL_Color{215, 228, 240, 255});
+        y += 28;
+    }
+
+    const auto rects = buttonRects(1, viewW, viewH);
+    drawButton(renderer, rects[0], "DEPLOY", true, true);
+}
+
 }  // namespace neurostrike

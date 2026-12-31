@@ -11,6 +11,7 @@ enum class GameState {
 
 enum class ScreenMode {
     MainMenu,
+    Briefing,
     Playing,
     Paused,
     LevelComplete,

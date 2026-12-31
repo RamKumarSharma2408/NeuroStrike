@@ -29,6 +29,20 @@ struct WorldUpgradeStation {
     std::unique_ptr<Puzzle> puzzle;
 };
 
+struct WorldCamera {
+    SecurityCameraDef def;
+    float currentAngleRad = 0.0f;
+    float phase = 0.0f;
+    bool disabled = false;
+};
+
+struct WorldLaser {
+    LaserGridDef def;
+    float timer = 0.0f;
+    bool active = true;
+    bool disabled = false;
+};
+
 /**
  * Owns the SDL window, renderer, camera, 60 FPS loop, menus, stealth AI, combat, puzzles, and saves.
  */
@@ -62,6 +76,7 @@ private:
     void update(float dt);
     void render();
     void renderVisionCone(const Guard& guard, float camX, float camY);
+    void renderHazards(float camX, float camY);
     void renderInteractables(float camX, float camY);
     void renderExtraction(float camX, float camY);
     void renderObjectiveArrow(float camX, float camY);
@@ -78,8 +93,9 @@ private:
     bool playerInShadow_ = false;
 
     int currentLevel_ = 1;
-    int maxLevels_ = 2;
+    int maxLevels_ = 5;
     int menuSelection_ = 0;
+    float laserDamageCooldown_ = 0.0f;
 
     WindowPtr window_;
     RendererPtr renderer_;
@@ -98,6 +114,9 @@ private:
 
     std::vector<WorldUpgradeStation> upgradeStations_;
     int activeUpgradeIndex_ = -1;
+
+    std::vector<WorldCamera> cameras_;
+    std::vector<WorldLaser> lasers_;
 
     NS_RectF playerRect_{0.0f, 0.0f, 28.0f, 28.0f};
     Vec2 playerVel_{0.0f, 0.0f};

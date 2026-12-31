@@ -17,6 +17,9 @@ struct MissionPuzzleConfig {
     float syncBarSpeed = 1.15f;
     float syncZoneWidth = 0.22f;
     float syncTimer = 16.0f;
+    float keypadTimer = 20.0f;
+    float freqTimer = 22.0f;
+    float bombTimer = 16.0f;
 };
 
 /**

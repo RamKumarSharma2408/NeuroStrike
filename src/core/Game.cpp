@@ -136,13 +136,16 @@ bool Game::init(const std::string& /*levelPath*/, std::string& outError) {
 }
 
 bool Game::loadLevel(int levelNum, std::string& outError) {
-    currentLevel_ = std::clamp(levelNum, 1, 2);
+    currentLevel_ = std::clamp(levelNum, 1, maxLevels_);
     const std::string sub = "levels/level" + std::to_string(currentLevel_) + ".json";
     const std::string resolved = resolveDataPath("data/" + sub, sub);
     if (!tileMap_.loadFromFile(resolved, outError)) {
         return false;
     }
     resetLevel();
+    if (!tileMap_.briefingText().empty()) {
+        stateManager_.setScreen(ScreenMode::Briefing);
+    }
     return true;
 }
 
@@ -186,6 +189,22 @@ void Game::resetLevel() {
     for (const auto& upg : saveData_.unlockedUpgrades) {
         combat_.applyUpgrade(upg);
     }
+
+    cameras_.clear();
+    for (const auto& cdef : tileMap_.cameraDefs()) {
+        WorldCamera wc;
+        wc.def = cdef;
+        wc.currentAngleRad = cdef.baseAngleDeg * (3.14159265f / 180.0f);
+        cameras_.push_back(wc);
+    }
+
+    lasers_.clear();
+    for (const auto& ldef : tileMap_.laserDefs()) {
+        WorldLaser wl;
+        wl.def = ldef;
+        lasers_.push_back(wl);
+    }
+    laserDamageCooldown_ = 0.0f;
 
     playerVel_ = Vec2{0.0f, 0.0f};
     particles_.clear();
@@ -452,6 +471,8 @@ void Game::activateMenuSelection() {
     } else if (screen == ScreenMode::LevelComplete) {
         std::string err;
         loadLevel(currentLevel_ + 1, err);
+    } else if (screen == ScreenMode::Briefing) {
+        stateManager_.setScreen(ScreenMode::Playing);
     } else if (screen == ScreenMode::CampaignComplete) {
         stateManager_.setScreen(ScreenMode::MainMenu);
         menuSelection_ = 0;
@@ -569,7 +590,15 @@ bool Game::allObjectivesComplete() const {
     int solved = 0;
     int total = 0;
     countObjectives(solved, total);
-    return solved >= total;
+    if (solved < total) {
+        return false;
+    }
+    for (const auto& g : guards_) {
+        if (g.isAlive() && g.archetype() == GuardArchetype::Boss) {
+            return false;
+        }
+    }
+    return true;
 }
 
 int Game::findTakedownTarget() const {
@@ -662,6 +691,14 @@ void Game::update(float dt) {
                     item.solved = true;
                     if (item.def.kind == InteractableKind::Door) {
                         tileMap_.setTileAt(item.def.tileX, item.def.tileY, 0);
+                    } else if (item.def.kind == InteractableKind::Terminal) {
+                        for (auto& g : guards_) {
+                            if (g.archetype() == GuardArchetype::Boss) {
+                                g.setShielded(false);
+                            }
+                        }
+                        for (auto& cam : cameras_) cam.disabled = true;
+                        for (auto& las : lasers_) las.disabled = true;
                     }
                     item.puzzle.reset();
                     activeInteractableIndex_ = -1;
@@ -803,6 +840,50 @@ void Game::update(float dt) {
     }
     wasInCombat_ = anyCombat;
 
+    // Security Cameras & Laser Grids
+    const float ts = static_cast<float>(tileMap_.tileSize());
+    for (auto& cam : cameras_) {
+        if (cam.disabled) continue;
+        cam.phase += dt * cam.def.sweepSpeed;
+        const float baseRad = cam.def.baseAngleDeg * (3.14159265f / 180.0f);
+        const float halfSweep = (cam.def.sweepDeg * 0.5f) * (3.14159265f / 180.0f);
+        cam.currentAngleRad = baseRad + std::sin(cam.phase) * halfSweep;
+
+        const float cx = (static_cast<float>(cam.def.tileX) + 0.5f) * ts;
+        const float cy = (static_cast<float>(cam.def.tileY) + 0.5f) * ts;
+        const float halfFov = (cam.def.fovDeg * 0.5f) * (3.14159265f / 180.0f);
+        const float effRange = playerInShadow_ ? (cam.def.range * 0.55f) : cam.def.range;
+        if (ns_is_in_vision_cone(&grid, cx, cy, cam.currentAngleRad, halfFov, effRange,
+                                 playerCenter.x, playerCenter.y) != 0) {
+            for (auto& g : guards_) g.forceCombat(playerCenter);
+            if (!wasInCombat_) assets_.playSfx("alarm");
+            anyCombat = true;
+            wasInCombat_ = true;
+        }
+    }
+
+    laserDamageCooldown_ = std::max(0.0f, laserDamageCooldown_ - dt);
+    for (auto& l : lasers_) {
+        if (l.disabled) {
+            l.active = false;
+            continue;
+        }
+        l.timer += dt;
+        l.active = (std::fmod(l.timer, l.def.period) < l.def.onDuration);
+        if (l.active && laserDamageCooldown_ <= 0.0f &&
+            ptx == l.def.tileX && pty == l.def.tileY) {
+            laserDamageCooldown_ = 0.75f;
+            for (auto& g : guards_) g.forceCombat(playerCenter);
+            assets_.playSfx("alarm");
+            anyCombat = true;
+            wasInCombat_ = true;
+            particles_.spawnBurst(playerCenter.x, playerCenter.y, 10, 140.0f, 0.25f, 4,
+                                  SDL_Color{255, 70, 70, 255});
+            screenShakeTimer_ = 0.16f;
+            screenShakeIntensity_ = 6.0f;
+        }
+    }
+
     stateManager_.setState(anyCombat ? GameState::Combat : GameState::Explore);
 
     if (events.pickupCollected) {
@@ -839,7 +920,7 @@ void Game::update(float dt) {
         const float edx = playerCenter.x - ex;
         const float edy = playerCenter.y - ey;
         if (edx * edx + edy * edy <= (ts * 0.65f) * (ts * 0.65f)) {
-            if (currentLevel_ < 2) {
+            if (currentLevel_ < maxLevels_) {
                 saveData_.currentLevel = currentLevel_ + 1;
                 SaveManager::save(savePath_, saveData_);
                 hasSaveFile_ = true;
@@ -862,6 +943,13 @@ void Game::render() {
     if (stateManager_.screen() == ScreenMode::MainMenu) {
         MenuRenderer::renderMainMenu(
             renderer_.get(), camera_.viewWidth(), camera_.viewHeight(), menuSelection_, hasSaveFile_);
+        SDL_RenderPresent(renderer_.get());
+        return;
+    }
+    if (stateManager_.screen() == ScreenMode::Briefing) {
+        MenuRenderer::renderBriefing(
+            renderer_.get(), camera_.viewWidth(), camera_.viewHeight(),
+            tileMap_.name(), tileMap_.briefingText());
         SDL_RenderPresent(renderer_.get());
         return;
     }
@@ -931,6 +1019,7 @@ void Game::render() {
 
     renderExtraction(camX, camY);
     renderInteractables(camX, camY);
+    renderHazards(camX, camY);
 
     for (const auto& guard : guards_) {
         renderVisionCone(guard, camX, camY);
@@ -1003,6 +1092,14 @@ void Game::render() {
                                 sy,
                                 sx + std::cos(guard.facingRad()) * 18.0f,
                                 sy + std::sin(guard.facingRad()) * 18.0f);
+        }
+
+        if (guard.isShielded()) {
+            SDL_SetRenderDrawColor(renderer_.get(), 80, 215, 255, 210);
+            drawCircleOutline(renderer_.get(),
+                              gr.x + gr.w * 0.5f - camX,
+                              gr.y + gr.h * 0.5f - camY,
+                              gr.w * 0.72f, 20);
         }
 
         if (guard.health() < guard.maxHealth()) {
@@ -1249,6 +1346,63 @@ void Game::renderInteractables(float camX, float camY) {
             stateManager_.state() != GameState::UpgradePuzzle) {
             BitmapFont::drawText(renderer_.get(), "[E] UPGRADE", r.x - 18, r.y - 16, 1,
                                  SDL_Color{225, 175, 255, 255});
+        }
+    }
+}
+
+void Game::renderHazards(float camX, float camY) {
+    const float ts = static_cast<float>(tileMap_.tileSize());
+    const NS_TileGrid grid = tileMap_.gridView();
+
+    for (const auto& cam : cameras_) {
+        const float cx = (static_cast<float>(cam.def.tileX) + 0.5f) * ts;
+        const float cy = (static_cast<float>(cam.def.tileY) + 0.5f) * ts;
+
+        SDL_Rect box{
+            static_cast<int>(std::lround(cx - camX)) - 8,
+            static_cast<int>(std::lround(cy - camY)) - 8,
+            16, 16
+        };
+        SDL_SetRenderDrawColor(renderer_.get(), cam.disabled ? 70 : 210, cam.disabled ? 80 : 120, 70, 255);
+        SDL_RenderFillRect(renderer_.get(), &box);
+
+        if (cam.disabled) continue;
+
+        constexpr int kRays = 20;
+        std::array<NS_PointF, kRays> pts{};
+        const float halfFov = (cam.def.fovDeg * 0.5f) * (3.14159265f / 180.0f);
+        ns_cast_vision_cone(&grid, cx, cy, cam.currentAngleRad, halfFov, cam.def.range, kRays, pts.data());
+
+        const SDL_Color fillCol{235, 110, 50, 55};
+        std::array<SDL_Vertex, (kRays - 1) * 3> verts{};
+        const SDL_FPoint originScreen{cx - camX, cy - camY};
+        for (int i = 0; i < kRays - 1; ++i) {
+            const size_t base = static_cast<size_t>(i) * 3;
+            verts[base + 0] = SDL_Vertex{originScreen, fillCol, {0.0f, 0.0f}};
+            verts[base + 1] = SDL_Vertex{SDL_FPoint{pts[i].x - camX, pts[i].y - camY}, fillCol, {0.0f, 0.0f}};
+            verts[base + 2] = SDL_Vertex{SDL_FPoint{pts[i + 1].x - camX, pts[i + 1].y - camY}, fillCol, {0.0f, 0.0f}};
+        }
+        SDL_RenderGeometry(renderer_.get(), nullptr, verts.data(), static_cast<int>(verts.size()), nullptr, 0);
+    }
+
+    for (const auto& l : lasers_) {
+        const int x = static_cast<int>(std::lround(static_cast<float>(l.def.tileX) * ts - camX));
+        const int y = static_cast<int>(std::lround(static_cast<float>(l.def.tileY) * ts - camY));
+        const int its = static_cast<int>(ts);
+        if (l.disabled) {
+            SDL_SetRenderDrawColor(renderer_.get(), 60, 70, 75, 120);
+            SDL_Rect off{x + 4, y + its / 2 - 1, its - 8, 2};
+            SDL_RenderFillRect(renderer_.get(), &off);
+        } else if (l.active) {
+            SDL_SetRenderDrawColor(renderer_.get(), 255, 50, 70, 220);
+            SDL_Rect beam1{x + 2, y + its / 3, its - 4, 4};
+            SDL_Rect beam2{x + 2, y + (its * 2) / 3, its - 4, 4};
+            SDL_RenderFillRect(renderer_.get(), &beam1);
+            SDL_RenderFillRect(renderer_.get(), &beam2);
+        } else {
+            SDL_SetRenderDrawColor(renderer_.get(), 140, 45, 55, 110);
+            SDL_Rect dim{x + 2, y + its / 2 - 1, its - 4, 2};
+            SDL_RenderFillRect(renderer_.get(), &dim);
         }
     }
 }

@@ -78,11 +78,19 @@ bool TileMap::loadFromFile(const std::string& path, std::string& outError) {
     }
 
     tutorialText_ = root.value("tutorialText", "");
+    briefingText_ = root.value("briefing", "");
 
     guardSpawns_.clear();
     if (root.contains("guards") && root.at("guards").is_array()) {
         for (const auto& g : root.at("guards")) {
             GuardSpawnDef def;
+            const std::string arch = g.value("archetype", "patrol");
+            if (arch == "heavy") def.archetype = GuardArchetype::Heavy;
+            else if (arch == "sniper") def.archetype = GuardArchetype::Sniper;
+            else if (arch == "drone") def.archetype = GuardArchetype::Drone;
+            else if (arch == "boss") def.archetype = GuardArchetype::Boss;
+            else def.archetype = GuardArchetype::Patrol;
+
             def.speed = g.value("speed", 105.0f);
             def.visionRange = g.value("visionRange", 260.0f);
             def.visionFovDeg = g.value("visionFovDeg", 70.0f);
@@ -152,6 +160,12 @@ bool TileMap::loadFromFile(const std::string& path, std::string& outError) {
                 def.puzzleType = MissionPuzzleType::CircuitReroute;
             } else if (puzzleStr == "pattern_sync") {
                 def.puzzleType = MissionPuzzleType::PatternSync;
+            } else if (puzzleStr == "keypad_memory") {
+                def.puzzleType = MissionPuzzleType::KeypadMemory;
+            } else if (puzzleStr == "frequency_tuning") {
+                def.puzzleType = MissionPuzzleType::FrequencyTuning;
+            } else if (puzzleStr == "bomb_defuse") {
+                def.puzzleType = MissionPuzzleType::BombDefuse;
             } else {
                 def.puzzleType = MissionPuzzleType::WireMatch;
             }
@@ -181,6 +195,33 @@ bool TileMap::loadFromFile(const std::string& path, std::string& outError) {
                 def.puzzleType = MissionPuzzleType::Arithmetic;
             }
             upgradeStations_.push_back(std::move(def));
+        }
+    }
+
+    cameras_.clear();
+    if (root.contains("cameras") && root.at("cameras").is_array()) {
+        for (const auto& cam : root.at("cameras")) {
+            SecurityCameraDef def;
+            def.tileX = cam.value("x", 1);
+            def.tileY = cam.value("y", 1);
+            def.baseAngleDeg = cam.value("angle", 0.0f);
+            def.sweepDeg = cam.value("sweep", 70.0f);
+            def.sweepSpeed = cam.value("speed", 1.0f);
+            def.range = cam.value("range", 260.0f);
+            def.fovDeg = cam.value("fov", 55.0f);
+            cameras_.push_back(def);
+        }
+    }
+
+    lasers_.clear();
+    if (root.contains("lasers") && root.at("lasers").is_array()) {
+        for (const auto& l : root.at("lasers")) {
+            LaserGridDef def;
+            def.tileX = l.value("x", 1);
+            def.tileY = l.value("y", 1);
+            def.period = l.value("period", 3.5f);
+            def.onDuration = l.value("onDuration", 2.0f);
+            lasers_.push_back(def);
         }
     }
 
