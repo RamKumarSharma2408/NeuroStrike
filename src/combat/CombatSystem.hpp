@@ -79,6 +79,7 @@ public:
     void init(const CombatConfig& config, const std::vector<PickupDef>& pickups, int tileSize);
     void applyUpgrade(const std::string& upgradeKey);
     void setWeapon(WeaponType weapon) { player_.weapon = weapon; }
+    void damagePlayer(int amount) { player_.takeDamage(amount); }
     float currentWeaponNoiseRadius() const;
 
     bool tryPlayerFire(Vec2 origin, Vec2 aimDir);

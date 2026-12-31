@@ -44,6 +44,33 @@ bool SaveManager::load(const std::string& path, SaveData& outData) {
         if (root.contains("fullscreen") && root.at("fullscreen").is_boolean()) {
             outData.fullscreen = root.at("fullscreen").get<bool>();
         }
+        if (root.contains("coins") && root.at("coins").is_number_integer()) {
+            outData.coins = std::max(0, root.at("coins").get<int>());
+        }
+        if (root.contains("equippedSkin") && root.at("equippedSkin").is_number_integer()) {
+            outData.equippedSkin = std::clamp(root.at("equippedSkin").get<int>(), 0, 2);
+        }
+        if (root.contains("equippedKnife") && root.at("equippedKnife").is_number_integer()) {
+            outData.equippedKnife = std::clamp(root.at("equippedKnife").get<int>(), 0, 2);
+        }
+        if (root.contains("unlockedSkins") && root.at("unlockedSkins").is_array()) {
+            for (const auto& item : root.at("unlockedSkins")) {
+                if (item.is_number_integer()) outData.unlockedSkins.insert(item.get<int>());
+            }
+        }
+        if (root.contains("unlockedKnives") && root.at("unlockedKnives").is_array()) {
+            for (const auto& item : root.at("unlockedKnives")) {
+                if (item.is_number_integer()) outData.unlockedKnives.insert(item.get<int>());
+            }
+        }
+        if (root.contains("levelStars") && root.at("levelStars").is_array()) {
+            const auto& arr = root.at("levelStars");
+            for (size_t i = 0; i < std::min<size_t>(5, arr.size()); ++i) {
+                if (arr[i].is_number_integer()) {
+                    outData.levelStars[i] = std::clamp(arr[i].get<int>(), 0, 3);
+                }
+            }
+        }
         if (root.contains("achievements") && root.at("achievements").is_array()) {
             for (const auto& item : root.at("achievements")) {
                 if (item.is_string()) {
@@ -86,6 +113,12 @@ bool SaveManager::save(const std::string& path, const SaveData& data) {
         root["musicVolume"] = std::clamp(data.musicVolume, 0, 100);
         root["difficulty"] = std::clamp(data.difficulty, 0, 2);
         root["fullscreen"] = data.fullscreen;
+        root["coins"] = std::max(0, data.coins);
+        root["equippedSkin"] = std::clamp(data.equippedSkin, 0, 2);
+        root["equippedKnife"] = std::clamp(data.equippedKnife, 0, 2);
+        root["unlockedSkins"] = data.unlockedSkins;
+        root["unlockedKnives"] = data.unlockedKnives;
+        root["levelStars"] = data.levelStars;
         root["unlockedUpgrades"] = data.unlockedUpgrades;
         root["usedQuestionIds"] = data.usedQuestionIds;
         root["achievements"] = data.achievements;

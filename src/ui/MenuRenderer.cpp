@@ -72,7 +72,11 @@ void MenuRenderer::renderMainMenu(SDL_Renderer* renderer,
                                   int selectedIdx,
                                   bool hasSave,
                                   int saveSlot,
-                                  int difficulty) {
+                                  int difficulty,
+                                  int coins,
+                                  int equippedSkin,
+                                  int equippedKnife,
+                                  int totalStars) {
     SDL_SetRenderDrawColor(renderer, 14, 18, 24, 255);
     SDL_RenderClear(renderer);
 
@@ -114,6 +118,16 @@ void MenuRenderer::renderMainMenu(SDL_Renderer* renderer,
     const std::string ver = "BUILD V2.2 - OVERHAUL (BRANCH V2)";
     BitmapFont::drawText(renderer, ver, 36, viewH - 42, 1,
                          SDL_Color{95, 200, 165, 230});
+
+    const char* skinNames[3] = {"SUIT", "SHADOW", "ARCTIC"};
+    const char* knifeNames[3] = {"BLADE", "PLASMA", "KATANA"};
+    const std::string armory = "COINS: " + std::to_string(coins) +
+                               "  |  STARS: " + std::to_string(totalStars) + "/15" +
+                               "  |  [1] SKIN: " + skinNames[equippedSkin % 3] +
+                               "  |  [2] KNIFE: " + knifeNames[equippedKnife % 3];
+    const int armW = BitmapFont::textWidth(armory, 1);
+    BitmapFont::drawText(renderer, armory, (viewW - armW) / 2, 38, 1,
+                         SDL_Color{255, 215, 110, 240});
 }
 
 void MenuRenderer::renderPauseMenu(SDL_Renderer* renderer,

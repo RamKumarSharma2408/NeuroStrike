@@ -315,6 +315,28 @@ bool TileMap::loadFromFile(const std::string& path, std::string& outError) {
         }
     }
 
+    collectibles_.clear();
+    if (root.contains("collectibles") && root.at("collectibles").is_array()) {
+        for (const auto& c : root.at("collectibles")) {
+            CollectibleDef def;
+            def.tileX = c.value("x", 1.0f);
+            def.tileY = c.value("y", 1.0f);
+            def.value = c.value("value", 10);
+            def.isGem = c.value("gem", false);
+            collectibles_.push_back(def);
+        }
+    }
+
+    mines_.clear();
+    if (root.contains("mines") && root.at("mines").is_array()) {
+        for (const auto& m : root.at("mines")) {
+            MineDef def;
+            def.tileX = m.value("x", 1);
+            def.tileY = m.value("y", 1);
+            mines_.push_back(def);
+        }
+    }
+
     return true;
 }
 

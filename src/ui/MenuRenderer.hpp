@@ -23,7 +23,11 @@ public:
                                int selectedIdx,
                                bool hasSave,
                                int saveSlot,
-                               int difficulty);
+                               int difficulty,
+                               int coins = 0,
+                               int equippedSkin = 0,
+                               int equippedKnife = 0,
+                               int totalStars = 0);
 
     static void renderPauseMenu(SDL_Renderer* renderer,
                                 int viewW,

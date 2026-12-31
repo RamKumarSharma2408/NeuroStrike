@@ -4328,5 +4328,47 @@
       "radius": 185.0,
       "flicker": true
     }
+  ],
+  "collectibles": [
+    {
+      "x": 5,
+      "y": 11,
+      "value": 10,
+      "gem": false
+    },
+    {
+      "x": 12,
+      "y": 11,
+      "value": 10,
+      "gem": false
+    },
+    {
+      "x": 22,
+      "y": 8,
+      "value": 25,
+      "gem": true
+    },
+    {
+      "x": 34,
+      "y": 11,
+      "value": 10,
+      "gem": false
+    },
+    {
+      "x": 38,
+      "y": 6,
+      "value": 25,
+      "gem": true
+    }
+  ],
+  "mines": [
+    {
+      "x": 13,
+      "y": 12
+    },
+    {
+      "x": 32,
+      "y": 19
+    }
   ]
 }

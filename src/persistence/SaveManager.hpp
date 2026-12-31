@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <string>
 #include <unordered_set>
 
@@ -11,6 +12,12 @@ struct SaveData {
     int musicVolume = 50;
     int difficulty = 1;  // 0 = Recruit, 1 = Operative, 2 = Ghost
     bool fullscreen = false;
+    int coins = 0;
+    int equippedSkin = 0;
+    int equippedKnife = 0;
+    std::unordered_set<int> unlockedSkins{0};
+    std::unordered_set<int> unlockedKnives{0};
+    std::array<int, 5> levelStars{0, 0, 0, 0, 0};
     std::unordered_set<std::string> unlockedUpgrades;
     std::unordered_set<std::string> usedQuestionIds;
     std::unordered_set<std::string> achievements;

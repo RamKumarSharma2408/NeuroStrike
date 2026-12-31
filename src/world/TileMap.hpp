@@ -72,6 +72,18 @@ struct RockDef {
     float scale = 1.0f;
 };
 
+struct CollectibleDef {
+    float tileX = 1.0f;
+    float tileY = 1.0f;
+    int value = 10;
+    bool isGem = false;
+};
+
+struct MineDef {
+    int tileX = 1;
+    int tileY = 1;
+};
+
 /**
  * Loads and stores a 2D tile-based level, guard patrols, combat tuning, pickups, and interactables.
  */
@@ -101,6 +113,8 @@ public:
     const std::vector<TreeDef>& treeDefs() const { return trees_; }
     const std::vector<BushDef>& bushDefs() const { return bushes_; }
     const std::vector<RockDef>& rockDefs() const { return rocks_; }
+    const std::vector<CollectibleDef>& collectibleDefs() const { return collectibles_; }
+    const std::vector<MineDef>& mineDefs() const { return mines_; }
     bool isOutdoorRain() const { return outdoorRain_; }
 
     int tileAt(int tx, int ty) const;
@@ -135,6 +149,8 @@ private:
     std::vector<TreeDef> trees_;
     std::vector<BushDef> bushes_;
     std::vector<RockDef> rocks_;
+    std::vector<CollectibleDef> collectibles_;
+    std::vector<MineDef> mines_;
     bool outdoorRain_ = false;
 };
 

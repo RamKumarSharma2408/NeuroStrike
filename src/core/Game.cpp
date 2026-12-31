@@ -140,7 +140,8 @@ void drawSlashArc(SDL_Renderer* renderer,
                   float progress,
                   float camX,
                   float camY,
-                  float zoom) {
+                  float zoom,
+                  SDL_Color slashCol = SDL_Color{165, 255, 235, 235}) {
     constexpr int kSegs = 12;
     const float sx = (cx - camX) * zoom;
     const float sy = (cy - camY) * zoom;
@@ -148,9 +149,9 @@ void drawSlashArc(SDL_Renderer* renderer,
     const float outerR = 36.0f * zoom;
     const float arcStart = dirRad - 1.25f;
     const float arcEnd = dirRad - 1.25f + 2.50f * std::clamp(progress, 0.0f, 1.0f);
-    const Uint8 alpha = static_cast<Uint8>(std::clamp((1.0f - progress * 0.5f) * 235.0f, 0.0f, 255.0f));
-    const SDL_Color outerCol{165, 255, 235, alpha};
-    const SDL_Color innerCol{120, 225, 255, 0};
+    const Uint8 alpha = static_cast<Uint8>(std::clamp((1.0f - progress * 0.5f) * static_cast<float>(slashCol.a), 0.0f, 255.0f));
+    const SDL_Color outerCol{slashCol.r, slashCol.g, slashCol.b, alpha};
+    const SDL_Color innerCol{slashCol.r, slashCol.g, slashCol.b, 0};
 
     std::array<SDL_Vertex, kSegs * 6> verts{};
     for (int i = 0; i < kSegs; ++i) {
@@ -414,6 +415,30 @@ void Game::resetLevel() {
     footprintTimer_ = 0.0f;
     ambientBarkTimer_ = 6.0f;
     playerRecoil_ = 0.0f;
+
+    collectibles_.clear();
+    for (const auto& c : tileMap_.collectibleDefs()) {
+        collectibles_.push_back(WorldCollectible{
+            (c.tileX + 0.5f) * ts, (c.tileY + 0.5f) * ts, c.value, c.isGem, false});
+    }
+    if (collectibles_.empty()) {
+        // Place coins & gems along tactical routes
+        for (const auto& p : tileMap_.pickupDefs()) {
+            collectibles_.push_back(WorldCollectible{
+                (static_cast<float>(p.tileX) + 0.5f) * ts,
+                (static_cast<float>(p.tileY) + 0.5f) * ts, 10, false, false});
+        }
+        collectibles_.push_back(WorldCollectible{
+            (static_cast<float>(tileMap_.width()) * 0.5f) * ts,
+            (static_cast<float>(tileMap_.height()) * 0.5f) * ts, 25, true, false});
+    }
+
+    mines_.clear();
+    for (const auto& m : tileMap_.mineDefs()) {
+        mines_.push_back(WorldMine{m.tileX, m.tileY, false});
+    }
+    clickPath_.clear();
+    hasClickTarget_ = false;
 
     playerVel_ = Vec2{0.0f, 0.0f};
     particles_.clear();
@@ -764,14 +789,22 @@ void Game::handleEvents() {
                 combat_.setWeapon(WeaponType::Rifle);
             } else if (event.key.keysym.sym == SDLK_3 && !stateManager_.isPlayerDead()) {
                 combat_.setWeapon(WeaponType::Shotgun);
-            } else if (event.key.keysym.sym == SDLK_r && stateManager_.isPlayerDead()) {
+            } else if (event.key.keysym.sym == SDLK_r) {
                 resetLevel();
             }
         } else if (event.type == SDL_MOUSEBUTTONDOWN && event.button.button == SDL_BUTTON_RIGHT &&
                    !stateManager_.isPlayerDead()) {
+            const float zoom = camera_.zoom();
+            const float wx = static_cast<float>(event.button.x) / zoom + camera_.x();
+            const float wy = static_cast<float>(event.button.y) / zoom + camera_.y();
             const Vec2 pc{playerRect_.x + playerRect_.w * 0.5f,
                           playerRect_.y + playerRect_.h * 0.5f};
-            combat_.tryThrowDecoy(pc, aimDir_);
+            const NS_TileGrid grid = tileMap_.gridView();
+            clickPath_ = Pathfinder::findPath(grid, pc, Vec2{wx, wy});
+            if (!clickPath_.empty()) {
+                clickTarget_ = clickPath_.back();
+                hasClickTarget_ = true;
+            }
         }
     }
 }
@@ -818,6 +851,31 @@ void Game::handleMenuEvent(const SDL_Event& event) {
             } else {
                 saveData_.musicVolume = std::clamp(saveData_.musicVolume + delta, 0, 100);
                 assets_.setMusicVolume(saveData_.musicVolume);
+            }
+            SaveManager::save(savePath_, saveData_);
+        } else if (screen == ScreenMode::MainMenu && (sym == SDLK_1 || sym == SDLK_2)) {
+            if (sym == SDLK_1) {
+                const int nextSkin = (saveData_.equippedSkin + 1) % 3;
+                const int cost = nextSkin * 30;
+                if (saveData_.unlockedSkins.count(nextSkin) > 0) {
+                    saveData_.equippedSkin = nextSkin;
+                } else if (saveData_.coins >= cost) {
+                    saveData_.coins -= cost;
+                    saveData_.unlockedSkins.insert(nextSkin);
+                    saveData_.equippedSkin = nextSkin;
+                    assets_.playSfx("pickup");
+                }
+            } else {
+                const int nextKnife = (saveData_.equippedKnife + 1) % 3;
+                const int cost = nextKnife * 25;
+                if (saveData_.unlockedKnives.count(nextKnife) > 0) {
+                    saveData_.equippedKnife = nextKnife;
+                } else if (saveData_.coins >= cost) {
+                    saveData_.coins -= cost;
+                    saveData_.unlockedKnives.insert(nextKnife);
+                    saveData_.equippedKnife = nextKnife;
+                    assets_.playSfx("pickup");
+                }
             }
             SaveManager::save(savePath_, saveData_);
         } else if (sym == SDLK_RETURN || sym == SDLK_SPACE) {
@@ -1022,6 +1080,7 @@ void Game::tryTakedown() {
         takedownLungeDir_ = Vec2{dx / len, dy / len};
     }
     takedownAnimTimer_ = 0.28f;
+    saveData_.coins += 10;
     fallenBodies_.push_back(FallenBody{gc.x, gc.y, g.facingRad() + 1.57f, 10.0f, g.archetype()});
     guards_[static_cast<size_t>(idx)].takeDamage(9999);
     particles_.spawnBurst(gc.x, gc.y, 12, 110.0f, 0.35f, 4, SDL_Color{120, 235, 190, 255});
@@ -1179,6 +1238,26 @@ void Game::update(float dt) {
     const bool isSprinting = !isSneaking && (keys[SDL_SCANCODE_LCTRL] || keys[SDL_SCANCODE_RCTRL]);
     const float speedMult = isSneaking ? 0.55f : (isSprinting ? 1.40f : 1.0f);
 
+    if (moveX != 0.0f || moveY != 0.0f) {
+        hasClickTarget_ = false;
+        clickPath_.clear();
+    } else if (hasClickTarget_ && !clickPath_.empty()) {
+        const Vec2 pcNow{playerRect_.x + playerRect_.w * 0.5f, playerRect_.y + playerRect_.h * 0.5f};
+        const Vec2 wp = clickPath_.front();
+        const float dx = wp.x - pcNow.x;
+        const float dy = wp.y - pcNow.y;
+        const float dist = std::sqrt(dx * dx + dy * dy);
+        if (dist <= 12.0f) {
+            clickPath_.erase(clickPath_.begin());
+            if (clickPath_.empty()) {
+                hasClickTarget_ = false;
+            }
+        } else {
+            moveX = dx / dist;
+            moveY = dy / dist;
+        }
+    }
+
     const bool isMoving = (moveX != 0.0f || moveY != 0.0f);
     if (moveX != 0.0f && moveY != 0.0f) {
         constexpr float invSqrt2 = 0.70710678f;
@@ -1203,6 +1282,23 @@ void Game::update(float dt) {
     const int ptx = static_cast<int>(std::floor(playerCenter.x / static_cast<float>(tileMap_.tileSize())));
     const int pty = static_cast<int>(std::floor(playerCenter.y / static_cast<float>(tileMap_.tileSize())));
     playerInShadow_ = (tileMap_.tileAt(ptx, pty) == 2);
+    if (!playerInShadow_) {
+        const float bushR = static_cast<float>(tileMap_.tileSize()) * 0.60f;
+        for (const auto& bush : tileMap_.bushDefs()) {
+            const float bx = (bush.tileX + 0.5f) * static_cast<float>(tileMap_.tileSize());
+            const float by = (bush.tileY + 0.5f) * static_cast<float>(tileMap_.tileSize());
+            if ((playerCenter.x - bx) * (playerCenter.x - bx) +
+                (playerCenter.y - by) * (playerCenter.y - by) <= bushR * bushR) {
+                playerInShadow_ = true;
+                break;
+            }
+        }
+    }
+
+    // Hunter Assassin feel: automatic fast knife takedown when moving close behind/beside an unaware guard
+    if (stateManager_.state() == GameState::Explore && findTakedownTarget() >= 0) {
+        tryTakedown();
+    }
 
     int mouseX = 0;
     int mouseY = 0;
@@ -1276,6 +1372,7 @@ void Game::update(float dt) {
                 }
             }
             if (!stillPresent) {
+                saveData_.coins += 10;
                 fallenBodies_.push_back(FallenBody{snap.pos.x, snap.pos.y, snap.ang + 1.57f, 10.0f, snap.arch});
             }
         }
@@ -1396,6 +1493,57 @@ void Game::update(float dt) {
         screenShakeIntensity_ = std::max(screenShakeIntensity_, 2.5f);
     }
 
+    // Collectibles (coins & gems)
+    for (auto& col : collectibles_) {
+        if (col.collected) continue;
+        const float dx = playerCenter.x - col.x;
+        const float dy = playerCenter.y - col.y;
+        if (dx * dx + dy * dy <= 24.0f * 24.0f) {
+            col.collected = true;
+            saveData_.coins += col.value;
+            assets_.playSfx("pickup");
+            particles_.spawnBurst(col.x, col.y, 10, 120.0f, 0.28f, 3,
+                                  col.isGem ? SDL_Color{120, 245, 255, 255} : SDL_Color{255, 215, 70, 255});
+        }
+    }
+
+    // Landmines
+    for (auto& m : mines_) {
+        if (m.triggered) continue;
+        const float mx = (static_cast<float>(m.tileX) + 0.5f) * ts;
+        const float my = (static_cast<float>(m.tileY) + 0.5f) * ts;
+        bool detonate = ((playerCenter.x - mx) * (playerCenter.x - mx) +
+                         (playerCenter.y - my) * (playerCenter.y - my) <= 22.0f * 22.0f);
+        if (!detonate) {
+            for (const auto& proj : combat_.projectiles()) {
+                if ((proj.pos.x - mx) * (proj.pos.x - mx) +
+                    (proj.pos.y - my) * (proj.pos.y - my) <= 18.0f * 18.0f) {
+                    detonate = true;
+                    break;
+                }
+            }
+        }
+        if (detonate) {
+            m.triggered = true;
+            assets_.playSfx("explosion");
+            particles_.spawnBurst(mx, my, 26, 230.0f, 0.55f, 6, SDL_Color{255, 130, 45, 255});
+            screenShakeTimer_ = 0.35f;
+            screenShakeIntensity_ = 9.0f;
+            if ((playerCenter.x - mx) * (playerCenter.x - mx) +
+                (playerCenter.y - my) * (playerCenter.y - my) <= 72.0f * 72.0f) {
+                combat_.damagePlayer(45);
+            }
+            for (auto& g : guards_) {
+                const Vec2 gc = g.center();
+                if ((gc.x - mx) * (gc.x - mx) + (gc.y - my) * (gc.y - my) <= 95.0f * 95.0f) {
+                    g.takeDamage(90);
+                } else {
+                    g.forceCombat(Vec2{mx, my});
+                }
+            }
+        }
+    }
+
     particles_.update(dt);
 
     if (!combat_.player().isAlive()) {
@@ -1405,7 +1553,6 @@ void Game::update(float dt) {
 
     // Check extraction when all objectives are complete
     if (allObjectivesComplete()) {
-        const float ts = static_cast<float>(tileMap_.tileSize());
         const float ex = (static_cast<float>(tileMap_.extractionTileX()) + 0.5f) * ts;
         const float ey = (static_cast<float>(tileMap_.extractionTileY()) + 0.5f) * ts;
         const float edx = playerCenter.x - ex;
@@ -1414,6 +1561,12 @@ void Game::update(float dt) {
             if (levelDetections_ == 0) {
                 saveData_.achievements.insert("GHOST_OPERATIVE");
             }
+            const int stars = (levelDetections_ == 0 && levelElapsedSec_ < 110.0f) ? 3
+                              : (levelDetections_ <= 1)                           ? 2
+                                                                                  : 1;
+            const size_t lvlIdx = static_cast<size_t>(std::clamp(currentLevel_ - 1, 0, 4));
+            saveData_.levelStars[lvlIdx] = std::max(saveData_.levelStars[lvlIdx], stars);
+            saveData_.coins += stars * 20;
             if (currentLevel_ < maxLevels_) {
                 saveData_.currentLevel = currentLevel_ + 1;
                 SaveManager::save(savePath_, saveData_);
@@ -1443,9 +1596,12 @@ void Game::render() {
 
 void Game::renderFrame() {
     if (stateManager_.screen() == ScreenMode::MainMenu) {
+        int totalStars = 0;
+        for (int s : saveData_.levelStars) totalStars += s;
         MenuRenderer::renderMainMenu(
             renderer_.get(), camera_.viewWidth(), camera_.viewHeight(), menuSelection_, hasSaveFile_,
-            saveSlot_, saveData_.difficulty);
+            saveSlot_, saveData_.difficulty, saveData_.coins, saveData_.equippedSkin,
+            saveData_.equippedKnife, totalStars);
         return;
     }
     if (stateManager_.screen() == ScreenMode::Briefing) {
@@ -1627,6 +1783,60 @@ void Game::renderFrame() {
         SDL_RenderCopy(renderer_.get(), tex, nullptr, &pr);
     }
 
+    // Coins, Gems & Landmines
+    for (const auto& col : collectibles_) {
+        if (col.collected) continue;
+        const float bob = std::sin(animClock_ * 5.0f + col.x * 0.05f) * 2.5f;
+        const float sx = (col.x - camX) * zoom;
+        const float sy = (col.y + bob - camY) * zoom;
+        const float r = (col.isGem ? 9.0f : 7.0f) * zoom;
+        const SDL_Color outer = col.isGem ? SDL_Color{90, 235, 255, 255} : SDL_Color{255, 205, 55, 255};
+        const SDL_Color inner = col.isGem ? SDL_Color{225, 255, 255, 255} : SDL_Color{255, 245, 165, 255};
+        const std::array<SDL_Vertex, 12> dVerts{
+            SDL_Vertex{SDL_FPoint{sx, sy}, inner, {0.0f, 0.0f}},
+            SDL_Vertex{SDL_FPoint{sx, sy - r}, outer, {0.0f, 0.0f}},
+            SDL_Vertex{SDL_FPoint{sx + r, sy}, outer, {0.0f, 0.0f}},
+            SDL_Vertex{SDL_FPoint{sx, sy}, inner, {0.0f, 0.0f}},
+            SDL_Vertex{SDL_FPoint{sx + r, sy}, outer, {0.0f, 0.0f}},
+            SDL_Vertex{SDL_FPoint{sx, sy + r}, outer, {0.0f, 0.0f}},
+            SDL_Vertex{SDL_FPoint{sx, sy}, inner, {0.0f, 0.0f}},
+            SDL_Vertex{SDL_FPoint{sx, sy + r}, outer, {0.0f, 0.0f}},
+            SDL_Vertex{SDL_FPoint{sx - r, sy}, outer, {0.0f, 0.0f}},
+            SDL_Vertex{SDL_FPoint{sx, sy}, inner, {0.0f, 0.0f}},
+            SDL_Vertex{SDL_FPoint{sx - r, sy}, outer, {0.0f, 0.0f}},
+            SDL_Vertex{SDL_FPoint{sx, sy - r}, outer, {0.0f, 0.0f}}
+        };
+        SDL_RenderGeometry(renderer_.get(), nullptr, dVerts.data(), 12, nullptr, 0);
+    }
+
+    for (const auto& m : mines_) {
+        if (m.triggered) continue;
+        const float mx = (static_cast<float>(m.tileX) + 0.5f) * static_cast<float>(ts);
+        const float my = (static_cast<float>(m.tileY) + 0.5f) * static_cast<float>(ts);
+        if (softLightTex != nullptr) {
+            const bool blink = (std::fmod(animClock_, 0.9f) < 0.45f);
+            SDL_SetTextureColorMod(softLightTex, blink ? 255 : 140, 45, 45);
+            SDL_SetTextureAlphaMod(softLightTex, blink ? 210 : 110);
+            const SDL_Rect mr = worldToScreenRect(mx - 10.0f, my - 10.0f, 20.0f, 20.0f, camX, camY, zoom);
+            SDL_RenderCopy(renderer_.get(), softLightTex, nullptr, &mr);
+            SDL_SetTextureAlphaMod(softLightTex, 255);
+        }
+    }
+
+    // Click-to-move A* path marker
+    if (hasClickTarget_ && !clickPath_.empty() && softLightTex != nullptr) {
+        SDL_SetTextureColorMod(softLightTex, 100, 235, 255);
+        for (size_t i = 0; i < clickPath_.size(); ++i) {
+            const float wx = clickPath_[i].x;
+            const float wy = clickPath_[i].y;
+            const float sz = (i + 1 == clickPath_.size()) ? 16.0f : 7.0f;
+            SDL_SetTextureAlphaMod(softLightTex, (i + 1 == clickPath_.size()) ? 235 : 140);
+            const SDL_Rect wr = worldToScreenRect(wx - sz, wy - sz, sz * 2.0f, sz * 2.0f, camX, camY, zoom);
+            SDL_RenderCopy(renderer_.get(), softLightTex, nullptr, &wr);
+        }
+        SDL_SetTextureAlphaMod(softLightTex, 255);
+    }
+
     // LAYER 5: Characters (Y-sorted) & Projectiles
     struct CharDrawItem {
         float sortY = 0.0f;
@@ -1743,6 +1953,10 @@ void Game::renderFrame() {
             SDL_Texture* playerTex = assets_.texture(pPoseKey);
             if (pStats.hitFlashTimer > 0.0f) {
                 SDL_SetTextureColorMod(playerTex, 255, 110, 110);
+            } else if (saveData_.equippedSkin == 1) {
+                SDL_SetTextureColorMod(playerTex, 165, 185, 215);
+            } else if (saveData_.equippedSkin == 2) {
+                SDL_SetTextureColorMod(playerTex, 220, 245, 255);
             } else {
                 SDL_SetTextureColorMod(playerTex, 255, 255, 255);
             }
@@ -1752,9 +1966,12 @@ void Game::renderFrame() {
 
             if (takedownAnimTimer_ > 0.0f) {
                 const float progress = 1.0f - (takedownAnimTimer_ / 0.28f);
+                const SDL_Color knifeCol = (saveData_.equippedKnife == 1) ? SDL_Color{195, 110, 255, 240}
+                                           : (saveData_.equippedKnife == 2) ? SDL_Color{255, 85, 95, 240}
+                                                                            : SDL_Color{165, 255, 235, 235};
                 drawSlashArc(renderer_.get(), pcx, pcy,
                              std::atan2(takedownLungeDir_.y, takedownLungeDir_.x),
-                             progress, camX, camY, zoom);
+                             progress, camX, camY, zoom, knifeCol);
             }
         }
     }
@@ -2319,10 +2536,11 @@ void Game::renderHud() {
     const std::string wpnName = (p.weapon == WeaponType::SilencedPistol) ? "1:PISTOL(SILENT)"
                                 : (p.weapon == WeaponType::Rifle)        ? "2:RIFLE"
                                                                          : "3:SHOTGUN";
-    const std::string statusLine = wpnName + (playerInShadow_ ? "  [SHADOW]" : "");
+    const std::string statusLine = wpnName + "  |  COINS:" + std::to_string(saveData_.coins) +
+                                   (playerInShadow_ ? "  [HIDDEN]" : "");
     BitmapFont::drawText(renderer_.get(), statusLine, 16, 82, 1,
-                         playerInShadow_ ? SDL_Color{130, 190, 255, 255}
-                                         : SDL_Color{190, 205, 220, 255});
+                         playerInShadow_ ? SDL_Color{130, 235, 185, 255}
+                                         : SDL_Color{210, 220, 230, 255});
 
     if (maxState != AlertState::Idle) {
         const std::string detTag = (maxState == AlertState::Combat)      ? "! COMBAT !"

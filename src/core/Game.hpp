@@ -46,6 +46,20 @@ struct WorldLaser {
     bool disabled = false;
 };
 
+struct WorldCollectible {
+    float x = 0.0f;
+    float y = 0.0f;
+    int value = 10;
+    bool isGem = false;
+    bool collected = false;
+};
+
+struct WorldMine {
+    int tileX = 1;
+    int tileY = 1;
+    bool triggered = false;
+};
+
 struct FallenBody {
     float x = 0.0f;
     float y = 0.0f;
@@ -151,6 +165,11 @@ private:
     std::vector<WorldLaser> lasers_;
     std::vector<WorldProp> props_;
     std::vector<LampDef> lamps_;
+    std::vector<WorldCollectible> collectibles_;
+    std::vector<WorldMine> mines_;
+    std::vector<Vec2> clickPath_;
+    Vec2 clickTarget_{0.0f, 0.0f};
+    bool hasClickTarget_ = false;
 
     NS_RectF playerRect_{0.0f, 0.0f, 28.0f, 28.0f};
     Vec2 playerVel_{0.0f, 0.0f};
