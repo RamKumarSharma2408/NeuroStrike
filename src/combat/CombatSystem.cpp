@@ -53,6 +53,7 @@ void CombatSystem::init(const CombatConfig& config, const std::vector<PickupDef>
     player_.ammo = std::clamp(config_.playerStartAmmo, 0, player_.maxAmmo);
 
     projectiles_.clear();
+    decoys_.clear();
     pickups_.clear();
     const float ts = static_cast<float>(tileSize_);
     const float size = ts * 0.42f;
@@ -92,6 +93,15 @@ void CombatSystem::applyUpgrade(const std::string& upgradeKey) {
     }
 }
 
+float CombatSystem::currentWeaponNoiseRadius() const {
+    switch (player_.weapon) {
+        case WeaponType::SilencedPistol: return 95.0f;
+        case WeaponType::Rifle:          return 340.0f;
+        case WeaponType::Shotgun:        return 420.0f;
+    }
+    return 300.0f;
+}
+
 bool CombatSystem::tryPlayerFire(Vec2 origin, Vec2 aimDir) {
     if (!player_.isAlive() || player_.fireCooldown > 0.0f || player_.ammo <= 0) {
         return false;
@@ -99,19 +109,67 @@ bool CombatSystem::tryPlayerFire(Vec2 origin, Vec2 aimDir) {
 
     const float len = std::sqrt(aimDir.x * aimDir.x + aimDir.y * aimDir.y);
     Vec2 dir = (len > 1e-4f) ? Vec2{aimDir.x / len, aimDir.y / len} : Vec2{1.0f, 0.0f};
+    const float baseAngle = std::atan2(dir.y, dir.x);
 
-    Projectile proj;
-    proj.pos = Vec2{origin.x + dir.x * 16.0f, origin.y + dir.y * 16.0f};
-    proj.vel = Vec2{dir.x * config_.playerBulletSpeed, dir.y * config_.playerBulletSpeed};
-    proj.damage = config_.playerBulletDamage;
-    proj.fromPlayer = true;
-    proj.active = true;
-    projectiles_.push_back(proj);
+    int pellets = 1;
+    float spreadRad = 0.0f;
+    float speed = config_.playerBulletSpeed;
+    int damage = config_.playerBulletDamage;
+    float cooldown = config_.playerFireCooldown;
+
+    if (player_.weapon == WeaponType::Rifle) {
+        damage = std::max(12, static_cast<int>(config_.playerBulletDamage * 0.72f));
+        speed = config_.playerBulletSpeed * 1.15f;
+        cooldown = std::max(0.08f, config_.playerFireCooldown * 0.58f);
+    } else if (player_.weapon == WeaponType::Shotgun) {
+        pellets = 5;
+        spreadRad = 0.24f;  // ~14 degrees total half-spread
+        damage = std::max(10, static_cast<int>(config_.playerBulletDamage * 0.52f));
+        speed = config_.playerBulletSpeed * 0.88f;
+        cooldown = config_.playerFireCooldown * 2.4f;
+    }
+
+    for (int i = 0; i < pellets; ++i) {
+        float offset = 0.0f;
+        if (pellets > 1) {
+            offset = -spreadRad + (2.0f * spreadRad) * (static_cast<float>(i) / static_cast<float>(pellets - 1));
+        }
+        const float ang = baseAngle + offset;
+        const Vec2 pDir{std::cos(ang), std::sin(ang)};
+
+        Projectile proj;
+        proj.pos = Vec2{origin.x + pDir.x * 16.0f, origin.y + pDir.y * 16.0f};
+        proj.vel = Vec2{pDir.x * speed, pDir.y * speed};
+        proj.damage = damage;
+        proj.fromPlayer = true;
+        proj.active = true;
+        projectiles_.push_back(proj);
+    }
 
     --player_.ammo;
-    player_.fireCooldown = config_.playerFireCooldown;
+    player_.fireCooldown = cooldown;
     player_.muzzleFlashTimer = 0.06f;
     player_.muzzleDir = dir;
+    return true;
+}
+
+bool CombatSystem::tryThrowDecoy(Vec2 origin, Vec2 aimDir) {
+    if (!player_.isAlive() || player_.decoyCooldown > 0.0f) {
+        return false;
+    }
+    const float len = std::sqrt(aimDir.x * aimDir.x + aimDir.y * aimDir.y);
+    Vec2 dir = (len > 1e-4f) ? Vec2{aimDir.x / len, aimDir.y / len} : Vec2{1.0f, 0.0f};
+
+    Decoy d;
+    d.pos = Vec2{origin.x + dir.x * 14.0f, origin.y + dir.y * 14.0f};
+    d.vel = Vec2{dir.x * 340.0f, dir.y * 340.0f};
+    d.travelLeft = 220.0f;
+    d.pulseTimer = 0.35f;
+    d.landed = false;
+    d.active = true;
+    decoys_.push_back(d);
+
+    player_.decoyCooldown = 2.0f;
     return true;
 }
 
@@ -124,8 +182,46 @@ CombatStepEvents CombatSystem::update(float dt,
     CombatStepEvents events;
 
     player_.fireCooldown = std::max(0.0f, player_.fireCooldown - dt);
+    player_.decoyCooldown = std::max(0.0f, player_.decoyCooldown - dt);
     player_.hitFlashTimer = std::max(0.0f, player_.hitFlashTimer - dt);
     player_.muzzleFlashTimer = std::max(0.0f, player_.muzzleFlashTimer - dt);
+
+    const float ts = static_cast<float>(grid.tile_size);
+
+    // Update decoys
+    for (auto& d : decoys_) {
+        if (!d.active) continue;
+        if (!d.landed) {
+            const float stepX = d.vel.x * dt;
+            const float stepY = d.vel.y * dt;
+            const float nx = d.pos.x + stepX;
+            const float ny = d.pos.y + stepY;
+            const int tx = static_cast<int>(std::floor(nx / ts));
+            const int ty = static_cast<int>(std::floor(ny / ts));
+            if (ns_is_tile_solid(&grid, tx, ty) != 0) {
+                d.landed = true;
+                events.decoyLanded = true;
+            } else {
+                d.pos.x = nx;
+                d.pos.y = ny;
+                d.travelLeft -= std::sqrt(stepX * stepX + stepY * stepY);
+                if (d.travelLeft <= 0.0f) {
+                    d.landed = true;
+                    events.decoyLanded = true;
+                }
+            }
+        } else {
+            d.pulseTimer -= dt;
+            events.decoyNoisePos = d.pos;
+            events.decoyNoiseRadius = 290.0f;
+            if (d.pulseTimer <= 0.0f) {
+                d.active = false;
+            }
+        }
+    }
+    decoys_.erase(
+        std::remove_if(decoys_.begin(), decoys_.end(), [](const Decoy& d) { return !d.active; }),
+        decoys_.end());
 
     // Guards in Combat state with unobstructed LOS shoot back
     if (player_.isAlive()) {
@@ -139,21 +235,31 @@ CombatStepEvents CombatSystem::update(float dt,
                 const float dy = playerCenter.y - gc.y;
                 const float len = std::sqrt(dx * dx + dy * dy);
                 if (len > 1e-4f) {
+                    const float bulletSpd = (guard.archetype() == GuardArchetype::Sniper)
+                                                ? config_.guardBulletSpeed * 1.45f
+                                                : config_.guardBulletSpeed;
+                    const int dmg = (guard.archetype() == GuardArchetype::Sniper)
+                                        ? config_.guardBulletDamage + 12
+                                        : config_.guardBulletDamage;
+                    const float cd = (guard.archetype() == GuardArchetype::Drone)
+                                         ? config_.guardFireCooldown * 0.7f
+                                         : (guard.archetype() == GuardArchetype::Sniper)
+                                               ? config_.guardFireCooldown * 1.45f
+                                               : config_.guardFireCooldown;
                     Projectile shot;
                     shot.pos = Vec2{gc.x + (dx / len) * 16.0f, gc.y + (dy / len) * 16.0f};
-                    shot.vel = Vec2{(dx / len) * config_.guardBulletSpeed, (dy / len) * config_.guardBulletSpeed};
-                    shot.damage = config_.guardBulletDamage;
+                    shot.vel = Vec2{(dx / len) * bulletSpd, (dy / len) * bulletSpd};
+                    shot.damage = dmg;
                     shot.fromPlayer = false;
                     shot.active = true;
                     projectiles_.push_back(shot);
-                    guard.resetFireCooldown(config_.guardFireCooldown);
+                    guard.resetFireCooldown(cd);
                 }
             }
         }
     }
 
     // Move projectiles and resolve wall/entity collisions
-    const float ts = static_cast<float>(grid.tile_size);
     for (auto& proj : projectiles_) {
         if (!proj.active) {
             continue;
@@ -172,9 +278,14 @@ CombatStepEvents CombatSystem::update(float dt,
             for (auto& guard : guards) {
                 if (guard.isAlive() && pointInRect(proj.pos, guard.rect())) {
                     guard.takeDamage(proj.damage);
+                    const float vLen = std::sqrt(proj.vel.x * proj.vel.x + proj.vel.y * proj.vel.y);
+                    if (vLen > 1e-4f) {
+                        guard.applyKnockback((proj.vel.x / vLen) * 8.0f, (proj.vel.y / vLen) * 8.0f, grid);
+                    }
                     guard.forceCombat(playerCenter);
                     proj.active = false;
                     events.guardHit = true;
+                    events.lastHitPos = proj.pos;
                     if (!guard.isAlive()) {
                         events.guardKilled = true;
                     }
@@ -183,8 +294,13 @@ CombatStepEvents CombatSystem::update(float dt,
             }
         } else if (player_.isAlive() && pointInRect(proj.pos, playerRect)) {
             player_.takeDamage(proj.damage);
+            const float vLen = std::sqrt(proj.vel.x * proj.vel.x + proj.vel.y * proj.vel.y);
+            if (vLen > 1e-4f) {
+                events.lastPlayerKnockback = Vec2{(proj.vel.x / vLen) * 140.0f, (proj.vel.y / vLen) * 140.0f};
+            }
             proj.active = false;
             events.playerHit = true;
+            events.lastHitPos = proj.pos;
         }
     }
 

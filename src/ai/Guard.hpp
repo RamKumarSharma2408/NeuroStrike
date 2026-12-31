@@ -8,27 +8,49 @@
 
 namespace neurostrike {
 
+enum class GuardArchetype {
+    Patrol,
+    Heavy,
+    Sniper,
+    Drone,
+    Boss
+};
+
 struct GuardSpawnDef {
     std::vector<Vec2> patrolTiles;
+    GuardArchetype archetype = GuardArchetype::Patrol;
     float speed = 105.0f;
     float visionRange = 260.0f;
     float visionFovDeg = 70.0f;
 };
 
 /**
- * Autonomous stealth/combat guard with A* patrol/chase, raycast vision,
- * sound detection, AlertFSM, and combat health/firing timers.
+ * Autonomous stealth/combat guard with A* patrol/investigation, search behavior,
+ * raycast vision (reduced in shadow zones), sound/decoy detection, AlertFSM, and knockback.
  */
 class Guard {
 public:
     void init(const GuardSpawnDef& def, int tileSize, int maxHealth = 70);
-    void update(float dt, const NS_TileGrid& grid, Vec2 playerCenter, float playerSoundRadius);
+    void update(float dt,
+                const NS_TileGrid& grid,
+                Vec2 playerCenter,
+                float playerSoundRadius,
+                bool playerInShadow = false,
+                Vec2 noiseSource = {0.0f, 0.0f},
+                float noiseRadius = 0.0f);
 
     void takeDamage(int amount);
+    void applyKnockback(float vx, float vy, const NS_TileGrid& grid);
     void forceCombat(Vec2 targetPlayerCenter);
+    void setShielded(bool shielded) { shielded_ = shielded; }
+
     bool isAlive() const { return health_ > 0; }
+    bool isShielded() const { return shielded_; }
+    bool canBeTakedown(Vec2 playerCenter, float maxDist) const;
+
     int health() const { return health_; }
     int maxHealth() const { return maxHealth_; }
+    GuardArchetype archetype() const { return archetype_; }
     bool hitFlashActive() const { return hitFlashTimer_ > 0.0f; }
 
     bool canFire() const { return fireCooldown_ <= 0.0f; }
@@ -47,6 +69,9 @@ public:
 private:
     void followPath(float dt, const NS_TileGrid& grid, float speedScale);
     void rotateToward(float targetRad, float dt);
+
+    GuardArchetype archetype_ = GuardArchetype::Patrol;
+    bool shielded_ = false;
 
     NS_RectF rect_{0.0f, 0.0f, 28.0f, 28.0f};
     float facingRad_ = 0.0f;
@@ -68,6 +93,7 @@ private:
     bool hasInvestigateTarget_ = false;
     float repathTimer_ = 0.0f;
     float stuckTimer_ = 0.0f;
+    float searchTimer_ = 0.0f;
 
     AlertFSM fsm_;
 };

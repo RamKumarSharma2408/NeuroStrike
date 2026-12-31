@@ -1,30 +1,22 @@
-# NeuroStrike (ESD project)
-2D top-down stealth + arcade combat + puzzle game. Full spec: docs/report.pdf. Plan: docs/PLAN.md.
+# NeuroStrike: Operation Blackout (autonomous build)
+Spec: docs/report.pdf (baseline) and docs/GAME_DESIGN.md (target; wins on conflict).
 
-## Stack (do not change without asking)
-- C++17, with collision and line-of-sight routines in C (.c files, extern "C" headers)
-- SDL2, SDL2_image, SDL2_ttf, SDL2_mixer (SDL2, NOT SDL3)
-- CMake + Ninja, MSYS2 UCRT64 GCC; must stay portable to Linux
-- nlohmann/json for levels, puzzle data and saves
+## Stack
+C++17 plus C for collision/line of sight, SDL2 (+image, ttf, mixer), CMake + Ninja, MSYS2 UCRT64, nlohmann/json. Single player, 2D, offline.
 
-## Layout
-src/{core,world,ai,combat,puzzle,ui,persistence}, tests/, assets/, data/
+## Autonomy
+- Do not ask for approval or wait. Make reasonable decisions and log them in docs/DECISIONS.md.
+- Track progress in docs/PROGRESS.md so a new session can resume.
+- Improve the existing code; do not restart from scratch.
 
-## Design decisions
-- GameStateManager states: Explore, Combat, TacticalPause, UpgradePuzzle. One drives at a time.
-- Alert FSM: Idle -> Suspicious -> Alert -> Combat. Player in a vision cone for more than 1.5 s escalates. Alert decays when the player evades.
-- Puzzles freeze the world. Mission puzzle timeout triggers the alarm and Combat.
-- Vision cones use raycasting; guards cannot see through walls.
-- Collision checks X and Y separately (wall sliding).
-- Patrol/chase pathfinding: A* on the tile grid.
-- Save file stores level, upgrades and used question IDs (no repeated questions).
-- Levels and puzzles are data-driven (JSON).
+## Limits
+- Work only inside this project folder. Never delete or change files outside it.
+- Installs allowed: only MSYS2 packages this project needs. No piping downloaded scripts into a shell.
+- Git: work on branch v2 only. Never force push, rewrite history or touch main. No secrets in commits.
+- Only original or CC0 assets, recorded in assets/CREDITS.md. No copied characters, art or music.
 
-## Working rules
-- Do ONE milestone from docs/PLAN.md at a time, then stop and report.
-- Before coding, show a short plan and wait for approval.
-- The build must compile with no errors and tests must pass before a milestone is done.
-- Use placeholder shapes until milestone 7. Only original or CC0 assets; record sources in assets/CREDITS.md.
-- No multiplayer, networking or 3D.
-- After each milestone, explain the new code in simple language (the team must defend it in a viva).
-- After each milestone, once I have tested and approved it, run git pull --rebase, commit with a clear message and push to origin main.
+## Quality bar
+- After each phase: build, run tests, fix failures, run the game, commit, push v2.
+- Never delete or weaken a test to make it pass.
+- Claim something works only if you checked it; list what only a human can check.
+- Game logic stays testable without SDL. Keep code readable and commented for a student viva.

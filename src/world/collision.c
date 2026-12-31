@@ -16,7 +16,9 @@ int ns_is_tile_solid(const NS_TileGrid* grid, int tx, int ty) {
     if (tx < 0 || ty < 0 || tx >= grid->width || ty >= grid->height) {
         return 1;
     }
-    return grid->tiles[ty * grid->width + tx] != 0 ? 1 : 0;
+    /* 0 = floor, 2 = shadow floor (walkable); 1 (or other non-zero) = solid wall */
+    const int val = grid->tiles[ty * grid->width + tx];
+    return (val == 0 || val == 2) ? 0 : 1;
 }
 
 int ns_rect_collides_grid(const NS_TileGrid* grid, NS_RectF rect) {

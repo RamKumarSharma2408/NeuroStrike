@@ -11,6 +11,12 @@ enum class PickupType {
     Ammo
 };
 
+enum class WeaponType {
+    SilencedPistol = 0,
+    Rifle = 1,
+    Shotgun = 2
+};
+
 struct PickupDef {
     PickupType type = PickupType::Ammo;
     int tileX = 1;
@@ -20,8 +26,8 @@ struct PickupDef {
 
 struct CombatConfig {
     int playerMaxHealth = 100;
-    int playerStartAmmo = 24;
-    int playerMaxAmmo = 36;
+    int playerStartAmmo = 30;
+    int playerMaxAmmo = 48;
     int playerBulletDamage = 35;
     float playerBulletSpeed = 620.0f;
     float playerFireCooldown = 0.20f;
