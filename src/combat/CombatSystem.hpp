@@ -2,6 +2,7 @@
 
 #include "ai/Guard.hpp"
 #include "combat/CombatConfig.hpp"
+#include "world/PropSystem.hpp"
 #include "world/collision.h"
 
 #include <string>
@@ -59,10 +60,14 @@ struct CombatStepEvents {
     bool waveSpawned = false;
     bool pickupCollected = false;
     bool decoyLanded = false;
+    bool explosionTriggered = false;
+    bool glassBroken = false;
     Vec2 lastHitPos{0.0f, 0.0f};
     Vec2 lastPlayerKnockback{0.0f, 0.0f};
     Vec2 decoyNoisePos{0.0f, 0.0f};
     float decoyNoiseRadius = 0.0f;
+    Vec2 explosionPos{0.0f, 0.0f};
+    Vec2 glassPos{0.0f, 0.0f};
 };
 
 /**
@@ -84,7 +89,8 @@ public:
                             const NS_RectF& playerRect,
                             Vec2 playerCenter,
                             std::vector<Guard>& guards,
-                            bool inCombat);
+                            bool inCombat,
+                            std::vector<WorldProp>* props = nullptr);
 
     const PlayerCombatStats& player() const { return player_; }
     const std::vector<Projectile>& projectiles() const { return projectiles_; }

@@ -40,6 +40,7 @@ public:
 
     SDL_Texture* texture(const std::string& name) const;
     void playSfx(const std::string& name) const;
+    bool playVoice(const std::string& character, const std::string& event, int index);
     void setSfxVolume(int percent);
     void setMusicVolume(int percent);
 

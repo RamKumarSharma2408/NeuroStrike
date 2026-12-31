@@ -4,6 +4,7 @@
 #include "ai/Pathfinder.hpp"
 #include "world/collision.h"
 
+#include <string>
 #include <vector>
 
 namespace neurostrike {
@@ -66,10 +67,19 @@ public:
     float alertLevel() const { return fsm_.alertLevel(); }
     const std::vector<Vec2>& currentPath() const { return currentPath_; }
 
+    void setIdentity(const std::string& name, const std::string& habit) {
+        name_ = name;
+        habit_ = habit;
+    }
+    const std::string& guardName() const { return name_; }
+    const std::string& idleHabit() const { return habit_; }
+
 private:
     void followPath(float dt, const NS_TileGrid& grid, float speedScale);
     void rotateToward(float targetRad, float dt);
 
+    std::string name_ = "GUARD";
+    std::string habit_ = "WATCH";
     GuardArchetype archetype_ = GuardArchetype::Patrol;
     bool shielded_ = false;
 

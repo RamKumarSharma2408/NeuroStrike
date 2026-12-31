@@ -3,12 +3,15 @@
 #include "ai/Guard.hpp"
 #include "combat/CombatSystem.hpp"
 #include "core/AssetManager.hpp"
+#include "core/Atmosphere.hpp"
 #include "core/Camera.hpp"
 #include "core/GameStateManager.hpp"
 #include "core/ParticleSystem.hpp"
 #include "core/SdlDeleters.hpp"
 #include "persistence/SaveManager.hpp"
 #include "puzzle/MissionPuzzleFactory.hpp"
+#include "ui/DialogueManager.hpp"
+#include "world/PropSystem.hpp"
 #include "world/TileMap.hpp"
 
 #include <memory>
@@ -81,6 +84,7 @@ private:
     void switchSaveSlot(int slot);
     void renderVisionCone(const Guard& guard, float camX, float camY);
     void renderHazards(float camX, float camY);
+    void renderPropsAndLamps(float camX, float camY);
     void renderInteractables(float camX, float camY);
     void renderExtraction(float camX, float camY);
     void renderObjectiveArrow(float camX, float camY);
@@ -104,10 +108,15 @@ private:
     float levelElapsedSec_ = 0.0f;
     int levelDetections_ = 0;
     float animClock_ = 0.0f;
+    float footprintTimer_ = 0.0f;
+    float ambientBarkTimer_ = 6.0f;
+    float playerRecoil_ = 0.0f;
 
     WindowPtr window_;
     RendererPtr renderer_;
     AssetManager assets_;
+    Atmosphere atmosphere_;
+    DialogueManager dialogue_;
     Camera camera_{1280, 720};
     ParticleSystem particles_;
     TileMap tileMap_;
@@ -125,6 +134,8 @@ private:
 
     std::vector<WorldCamera> cameras_;
     std::vector<WorldLaser> lasers_;
+    std::vector<WorldProp> props_;
+    std::vector<LampDef> lamps_;
 
     NS_RectF playerRect_{0.0f, 0.0f, 28.0f, 28.0f};
     Vec2 playerVel_{0.0f, 0.0f};

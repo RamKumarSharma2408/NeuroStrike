@@ -87,6 +87,12 @@ bool Game::init(const std::string& /*levelPath*/, std::string& outError) {
         return false;
     }
 
+    const std::string resolvedDialogue =
+        resolveDataPath("data/dialogue/lines.json", "dialogue/lines.json");
+    if (!dialogue_.loadLines(resolvedDialogue, outError)) {
+        return false;
+    }
+
     hasSaveFile_ = SaveManager::load(savePath_, saveData_);
 
     if (!loadLevel(1, outError)) {
@@ -168,13 +174,22 @@ void Game::resetLevel() {
     const float diffSpeedScale = (saveData_.difficulty == 0) ? 0.85f
                                  : (saveData_.difficulty == 2) ? 1.15f
                                                                : 1.0f;
+    const char* guardNames[4] = {"MILLER", "VANCE", "KOVACS", "SATO"};
+    const char* guardHabits[4] = {"SMOKE", "STRETCH", "YAWN", "RADIO"};
+    size_t gIdx = 0;
     for (const auto& spawn : tileMap_.guardSpawns()) {
         GuardSpawnDef scaled = spawn;
         scaled.speed *= diffSpeedScale;
         scaled.visionRange *= diffSpeedScale;
         Guard guard;
         guard.init(scaled, tileMap_.tileSize(), diffGuardHp);
+        if (spawn.archetype == GuardArchetype::Boss) {
+            guard.setIdentity("KAELEN", "COMMAND");
+        } else {
+            guard.setIdentity(guardNames[gIdx % 4], guardHabits[gIdx % 4]);
+        }
         guards_.push_back(std::move(guard));
+        ++gIdx;
     }
 
     interactables_.clear();
@@ -218,6 +233,42 @@ void Game::resetLevel() {
         lasers_.push_back(wl);
     }
     laserDamageCooldown_ = 0.0f;
+
+    props_.clear();
+    for (const auto& pdef : tileMap_.propDefs()) {
+        WorldProp wp;
+        wp.kind = pdef.kind;
+        const float px = static_cast<float>(pdef.tileX) * ts;
+        const float py = static_cast<float>(pdef.tileY) * ts;
+        if (pdef.kind == PropKind::Vehicle) {
+            wp.rect = NS_RectF{px, py, ts * 2.0f, ts};
+            wp.destructible = false;
+            wp.hp = 9999;
+        } else if (pdef.kind == PropKind::ExplosiveBarrel) {
+            wp.rect = NS_RectF{px + 8.0f, py + 8.0f, ts - 16.0f, ts - 16.0f};
+            wp.destructible = true;
+            wp.hp = 30;
+        } else if (pdef.kind == PropKind::Glass) {
+            wp.rect = NS_RectF{px, py + 12.0f, ts, ts - 24.0f};
+            wp.destructible = true;
+            wp.hp = 10;
+        } else if (pdef.kind == PropKind::Crate) {
+            wp.rect = NS_RectF{px + 6.0f, py + 6.0f, ts - 12.0f, ts - 12.0f};
+            wp.destructible = true;
+            wp.hp = 60;
+        } else {
+            wp.rect = NS_RectF{px + 6.0f, py + 6.0f, ts - 12.0f, ts - 12.0f};
+            wp.destructible = false;
+        }
+        props_.push_back(wp);
+    }
+    lamps_ = tileMap_.lampDefs();
+    atmosphere_.init(camera_.viewWidth(), camera_.viewHeight(), tileMap_.isOutdoorRain());
+    dialogue_.clear();
+    dialogue_.trigger("vex", "intro", assets_);
+    footprintTimer_ = 0.0f;
+    ambientBarkTimer_ = 6.0f;
+    playerRecoil_ = 0.0f;
 
     playerVel_ = Vec2{0.0f, 0.0f};
     particles_.clear();
@@ -350,6 +401,7 @@ bool Game::captureScreenshots(const std::string& outDir, std::string& outError) 
             return false;
         }
         stateManager_.setScreen(ScreenMode::Playing);
+        dialogue_.update(2.0f);
         renderFrame();
         if (!saveCurrentRenderBmp(outDir + "/level" + std::to_string(lvl) + ".bmp")) {
             outError = "Failed to save level" + std::to_string(lvl) + ".bmp";
@@ -420,7 +472,9 @@ void Game::handleEvents() {
             } else if (event.key.keysym.sym == SDLK_q && !stateManager_.isPlayerDead()) {
                 const Vec2 pc{playerRect_.x + playerRect_.w * 0.5f,
                               playerRect_.y + playerRect_.h * 0.5f};
-                combat_.tryThrowDecoy(pc, aimDir_);
+                if (combat_.tryThrowDecoy(pc, aimDir_)) {
+                    dialogue_.trigger("cipher", "decoy", assets_);
+                }
             } else if (event.key.keysym.sym == SDLK_1 && !stateManager_.isPlayerDead()) {
                 combat_.setWeapon(WeaponType::SilencedPistol);
             } else if (event.key.keysym.sym == SDLK_2 && !stateManager_.isPlayerDead()) {
@@ -679,6 +733,7 @@ void Game::tryTakedown() {
     guards_[static_cast<size_t>(idx)].takeDamage(9999);
     particles_.spawnBurst(gc.x, gc.y, 12, 110.0f, 0.35f, 4, SDL_Color{120, 235, 190, 255});
     assets_.playSfx("hit");
+    dialogue_.trigger("cipher", "takedown", assets_);
 }
 
 Vec2 Game::nearestObjectiveTarget(Vec2 from) const {
@@ -738,6 +793,9 @@ void Game::update(float dt) {
     }
     animClock_ += dt;
     levelElapsedSec_ += dt;
+    playerRecoil_ = std::max(0.0f, playerRecoil_ - 18.0f * dt);
+    dialogue_.update(dt);
+    atmosphere_.update(dt, camera_.viewWidth(), camera_.viewHeight());
 
     if (stateManager_.state() == GameState::TacticalPause) {
         if (activeInteractableIndex_ >= 0 &&
@@ -755,11 +813,13 @@ void Game::update(float dt) {
                         for (auto& g : guards_) {
                             if (g.archetype() == GuardArchetype::Boss) {
                                 g.setShielded(false);
+                                dialogue_.trigger("kaelen", "shield_down", assets_);
                             }
                         }
                         for (auto& cam : cameras_) cam.disabled = true;
                         for (auto& las : lasers_) las.disabled = true;
                     }
+                    dialogue_.trigger("vex", "hack", assets_);
                     item.puzzle.reset();
                     activeInteractableIndex_ = -1;
                     stateManager_.setState(GameState::Explore);
@@ -864,6 +924,8 @@ void Game::update(float dt) {
     if ((mouseButtons & SDL_BUTTON(SDL_BUTTON_LEFT)) != 0) {
         if (combat_.tryPlayerFire(playerCenter, aimDir_)) {
             assets_.playSfx("shoot");
+            playerRecoil_ = 4.5f;
+            atmosphere_.addShellCasing(playerCenter.x, playerCenter.y, aimDir_.x, aimDir_.y);
             particles_.spawnBurst(playerCenter.x + aimDir_.x * 18.0f,
                                   playerCenter.y + aimDir_.y * 18.0f,
                                   5, 160.0f, 0.14f, 3, SDL_Color{255, 235, 130, 255});
@@ -873,12 +935,35 @@ void Game::update(float dt) {
         }
     }
 
+    if (isMoving) {
+        footprintTimer_ -= dt;
+        if (footprintTimer_ <= 0.0f) {
+            atmosphere_.addFootprint(playerCenter.x, playerCenter.y);
+            footprintTimer_ = isSneaking ? 0.36f : 0.20f;
+        }
+    }
+
     const float moveNoise = isMoving ? (isSneaking ? 35.0f : (isSprinting ? 260.0f : 155.0f)) : 0.0f;
     const float shotNoise = (gunshotSoundTimer_ > 0.0f) ? combat_.currentWeaponNoiseRadius() : 0.0f;
     playerSoundRadius_ = std::max(moveNoise, shotNoise);
 
     const CombatStepEvents events = combat_.update(
-        dt, grid, playerRect_, playerCenter, guards_, stateManager_.state() == GameState::Combat);
+        dt, grid, playerRect_, playerCenter, guards_, stateManager_.state() == GameState::Combat, &props_);
+
+    if (events.explosionTriggered) {
+        assets_.playSfx("explosion");
+        particles_.spawnBurst(events.explosionPos.x, events.explosionPos.y,
+                              24, 220.0f, 0.55f, 6, SDL_Color{255, 145, 50, 255});
+        screenShakeTimer_ = 0.35f;
+        screenShakeIntensity_ = 10.0f;
+        dialogue_.trigger("vex", "explosion", assets_);
+    }
+    if (events.glassBroken) {
+        assets_.playSfx("glass");
+        particles_.spawnBurst(events.glassPos.x, events.glassPos.y,
+                              12, 140.0f, 0.35f, 3, SDL_Color{185, 240, 255, 230});
+        dialogue_.trigger("guard", "glass", assets_);
+    }
 
     if (events.decoyLanded) {
         assets_.playSfx("pickup");
@@ -899,10 +984,21 @@ void Game::update(float dt) {
         assets_.playSfx("alarm");
         ++levelDetections_;
         assets_.setMusicVolume(std::min(100, saveData_.musicVolume + 20));
+        dialogue_.trigger("guard", "combat", assets_);
     } else if (!anyCombat && wasInCombat_) {
         assets_.setMusicVolume(saveData_.musicVolume);
     }
     wasInCombat_ = anyCombat;
+
+    if (!anyCombat && !guards_.empty()) {
+        ambientBarkTimer_ -= dt;
+        if (ambientBarkTimer_ <= 0.0f) {
+            ambientBarkTimer_ = 10.0f;
+            if (!dialogue_.isActive()) {
+                dialogue_.trigger("guard", "idle", assets_);
+            }
+        }
+    }
 
     // Security Cameras & Laser Grids
     const float ts = static_cast<float>(tileMap_.tileSize());
@@ -1089,7 +1185,9 @@ void Game::renderFrame() {
         }
     }
 
+    atmosphere_.renderWorld(renderer_.get(), camX, camY);
     renderExtraction(camX, camY);
+    renderPropsAndLamps(camX, camY);
     renderInteractables(camX, camY);
     renderHazards(camX, camY);
 
@@ -1202,9 +1300,13 @@ void Game::renderFrame() {
     }
 
     const auto& pStats = combat_.player();
+    const float walkSpeed = std::sqrt(playerVel_.x * playerVel_.x + playerVel_.y * playerVel_.y);
+    const int bobY = (walkSpeed > 20.0f) ? static_cast<int>(std::lround(std::sin(animClock_ * 14.0f) * 2.0f)) : 0;
+    const int recoilX = static_cast<int>(std::lround(-aimDir_.x * playerRecoil_));
+    const int recoilY = static_cast<int>(std::lround(-aimDir_.y * playerRecoil_));
     SDL_Rect playerDraw{
-        static_cast<int>(std::lround(playerRect_.x - camX)),
-        static_cast<int>(std::lround(playerRect_.y - camY)),
+        static_cast<int>(std::lround(playerRect_.x - camX)) + recoilX,
+        static_cast<int>(std::lround(playerRect_.y - camY)) + bobY + recoilY,
         static_cast<int>(std::lround(playerRect_.w)),
         static_cast<int>(std::lround(playerRect_.h))
     };
@@ -1262,8 +1364,10 @@ void Game::renderFrame() {
     }
     particles_.render(renderer_.get(), camX, camY);
 
+    atmosphere_.renderScreenWeather(renderer_.get());
+
     // Subtle night-ops darkness vignette
-    SDL_SetRenderDrawColor(renderer_.get(), 6, 9, 16, 45);
+    SDL_SetRenderDrawColor(renderer_.get(), 6, 9, 16, 40);
     SDL_Rect fullDim{0, 0, camera_.viewWidth(), camera_.viewHeight()};
     SDL_RenderFillRect(renderer_.get(), &fullDim);
 
@@ -1277,6 +1381,7 @@ void Game::renderFrame() {
     renderObjectiveArrow(camX, camY);
     renderHud();
     renderMinimap();
+    dialogue_.render(renderer_.get(), camera_.viewWidth(), camera_.viewHeight(), assets_);
 
     if (stateManager_.screen() == ScreenMode::Playing) {
         if (stateManager_.state() == GameState::TacticalPause &&
@@ -1418,6 +1523,67 @@ void Game::renderInteractables(float camX, float camY) {
             stateManager_.state() != GameState::UpgradePuzzle) {
             BitmapFont::drawText(renderer_.get(), "[E] UPGRADE", r.x - 18, r.y - 16, 1,
                                  SDL_Color{225, 175, 255, 255});
+        }
+    }
+}
+
+void Game::renderPropsAndLamps(float camX, float camY) {
+    const float ts = static_cast<float>(tileMap_.tileSize());
+
+    // Warm circular radial lamp light pools (smooth falloff against cold shadows)
+    constexpr int kSegs = 20;
+    constexpr float kTwoPi = 6.28318530718f;
+    for (const auto& lamp : lamps_) {
+        const float lx = (static_cast<float>(lamp.tileX) + 0.5f) * ts - camX;
+        const float ly = (static_cast<float>(lamp.tileY) + 0.5f) * ts - camY;
+        const float flick = lamp.flicker ? (0.85f + 0.15f * std::sin(animClock_ * 17.0f + lamp.tileX)) : 1.0f;
+        const float rad = lamp.radius * flick;
+
+        std::array<SDL_Vertex, kSegs * 3> verts{};
+        const SDL_FPoint centerPt{lx, ly};
+        const SDL_Color centerCol{255, 200, 100, 58};
+        const SDL_Color edgeCol{255, 165, 65, 0};
+
+        for (int i = 0; i < kSegs; ++i) {
+            const float a0 = (static_cast<float>(i) / static_cast<float>(kSegs)) * kTwoPi;
+            const float a1 = (static_cast<float>(i + 1) / static_cast<float>(kSegs)) * kTwoPi;
+            const size_t base = static_cast<size_t>(i) * 3;
+            verts[base + 0] = SDL_Vertex{centerPt, centerCol, {0.0f, 0.0f}};
+            verts[base + 1] = SDL_Vertex{SDL_FPoint{lx + std::cos(a0) * rad, ly + std::sin(a0) * rad}, edgeCol, {0.0f, 0.0f}};
+            verts[base + 2] = SDL_Vertex{SDL_FPoint{lx + std::cos(a1) * rad, ly + std::sin(a1) * rad}, edgeCol, {0.0f, 0.0f}};
+        }
+        SDL_RenderGeometry(renderer_.get(), nullptr, verts.data(), static_cast<int>(verts.size()), nullptr, 0);
+
+        if (SDL_Texture* lTex = assets_.texture("lamp")) {
+            SDL_Rect lr{static_cast<int>(lx) - 10, static_cast<int>(ly) - 10, 20, 20};
+            SDL_RenderCopy(renderer_.get(), lTex, nullptr, &lr);
+        }
+    }
+
+    // Props with purpose
+    for (const auto& prop : props_) {
+        if (prop.destroyed) continue;
+        SDL_Rect pr{
+            static_cast<int>(std::lround(prop.rect.x - camX)),
+            static_cast<int>(std::lround(prop.rect.y - camY)),
+            static_cast<int>(std::lround(prop.rect.w)),
+            static_cast<int>(std::lround(prop.rect.h))
+        };
+        const char* key = "crate";
+        switch (prop.kind) {
+            case PropKind::Crate:           key = "crate"; break;
+            case PropKind::Barrel:          key = "barrel"; break;
+            case PropKind::ExplosiveBarrel: key = "barrel_explosive"; break;
+            case PropKind::Desk:            key = "desk"; break;
+            case PropKind::Bed:             key = "bed"; break;
+            case PropKind::Vehicle:         key = "vehicle"; break;
+            case PropKind::Glass:           key = "glass"; break;
+        }
+        if (SDL_Texture* tex = assets_.texture(key)) {
+            SDL_RenderCopy(renderer_.get(), tex, nullptr, &pr);
+        } else {
+            SDL_SetRenderDrawColor(renderer_.get(), 130, 95, 60, 255);
+            SDL_RenderFillRect(renderer_.get(), &pr);
         }
     }
 }

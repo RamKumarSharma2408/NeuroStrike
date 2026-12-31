@@ -3,7 +3,30 @@
   "tileSize": 48,
   "width": 36,
   "height": 24,
+  "weather": "rain",
   "briefing": "CIPHER: BREACH THE OUTER PERIMETER, HACK COMMS, AND SILENCE THE ALARM.",
+  "lamps": [
+    { "x": 3, "y": 2, "radius": 150.0, "flicker": false },
+    { "x": 14, "y": 5, "radius": 165.0, "flicker": true },
+    { "x": 27, "y": 4, "radius": 160.0, "flicker": false },
+    { "x": 9, "y": 17, "radius": 160.0, "flicker": true },
+    { "x": 24, "y": 17, "radius": 165.0, "flicker": false },
+    { "x": 33, "y": 20, "radius": 140.0, "flicker": true }
+  ],
+  "props": [
+    { "kind": "vehicle", "x": 2, "y": 4 },
+    { "kind": "crate", "x": 5, "y": 1 },
+    { "kind": "barrel", "x": 6, "y": 1 },
+    { "kind": "desk", "x": 14, "y": 6 },
+    { "kind": "explosive_barrel", "x": 16, "y": 4 },
+    { "kind": "glass", "x": 10, "y": 8 },
+    { "kind": "bed", "x": 26, "y": 2 },
+    { "kind": "bed", "x": 28, "y": 2 },
+    { "kind": "crate", "x": 4, "y": 16 },
+    { "kind": "explosive_barrel", "x": 12, "y": 17 },
+    { "kind": "desk", "x": 23, "y": 13 },
+    { "kind": "barrel", "x": 31, "y": 18 }
+  ],
   "playerSpawn": {
     "x": 2,
     "y": 2

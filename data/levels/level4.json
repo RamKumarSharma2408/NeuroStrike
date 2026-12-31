@@ -3,6 +3,22 @@
   "tileSize": 48,
   "width": 40,
   "height": 26,
+  "weather": "dust",
+  "lamps": [
+    { "x": 4, "y": 22, "radius": 155.0, "flicker": false },
+    { "x": 19, "y": 13, "radius": 165.0, "flicker": true },
+    { "x": 33, "y": 5, "radius": 160.0, "flicker": false }
+  ],
+  "props": [
+    { "kind": "vehicle", "x": 2, "y": 18 },
+    { "kind": "crate", "x": 13, "y": 21 },
+    { "kind": "crate", "x": 14, "y": 21 },
+    { "kind": "explosive_barrel", "x": 21, "y": 22 },
+    { "kind": "desk", "x": 18, "y": 12 },
+    { "kind": "glass", "x": 26, "y": 16 },
+    { "kind": "explosive_barrel", "x": 31, "y": 10 },
+    { "kind": "barrel", "x": 36, "y": 5 }
+  ],
   "briefing": "CIPHER: LONG-RANGE SNIPERS GUARD THE ARMOURY. USE SHADOWS, TUNE FREQUENCIES, AND UPGRADE.",
   "playerSpawn": { "x": 2, "y": 23 },
   "extraction": { "x": 37, "y": 2 },

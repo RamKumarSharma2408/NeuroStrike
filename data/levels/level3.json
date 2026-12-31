@@ -3,6 +3,21 @@
   "tileSize": 48,
   "width": 36,
   "height": 24,
+  "weather": "dust",
+  "lamps": [
+    { "x": 3, "y": 3, "radius": 150.0, "flicker": false },
+    { "x": 15, "y": 6, "radius": 160.0, "flicker": true },
+    { "x": 25, "y": 17, "radius": 160.0, "flicker": false }
+  ],
+  "props": [
+    { "kind": "desk", "x": 5, "y": 1 },
+    { "kind": "desk", "x": 14, "y": 6 },
+    { "kind": "crate", "x": 12, "y": 2 },
+    { "kind": "explosive_barrel", "x": 27, "y": 4 },
+    { "kind": "glass", "x": 10, "y": 14 },
+    { "kind": "desk", "x": 24, "y": 18 },
+    { "kind": "barrel", "x": 31, "y": 19 }
+  ],
   "briefing": "CIPHER: BYPASS THE LASER GRIDS AND CRACK THE SERVER KEYPADS TO RESTORE GRID NODES.",
   "playerSpawn": { "x": 2, "y": 2 },
   "extraction": { "x": 33, "y": 21 },

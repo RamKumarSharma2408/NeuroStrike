@@ -39,6 +39,18 @@ void AssetManager::init(SDL_Renderer* renderer) {
         loadTexture(renderer, "pickup_hp", "sprites/pickup_hp.png");
         loadTexture(renderer, "pickup_ammo", "sprites/pickup_ammo.png");
         loadTexture(renderer, "extraction", "sprites/extraction.png");
+        loadTexture(renderer, "crate", "sprites/crate.png");
+        loadTexture(renderer, "barrel", "sprites/barrel.png");
+        loadTexture(renderer, "barrel_explosive", "sprites/barrel_explosive.png");
+        loadTexture(renderer, "desk", "sprites/desk.png");
+        loadTexture(renderer, "bed", "sprites/bed.png");
+        loadTexture(renderer, "vehicle", "sprites/vehicle.png");
+        loadTexture(renderer, "glass", "sprites/glass.png");
+        loadTexture(renderer, "lamp", "sprites/lamp.png");
+        loadTexture(renderer, "portrait_cipher", "sprites/portrait_cipher.png");
+        loadTexture(renderer, "portrait_vex", "sprites/portrait_vex.png");
+        loadTexture(renderer, "portrait_guard", "sprites/portrait_guard.png");
+        loadTexture(renderer, "portrait_kaelen", "sprites/portrait_kaelen.png");
     } else {
         std::cerr << "Warning: IMG_Init failed (" << IMG_GetError() << "), using fallback shapes.\n";
     }
@@ -52,6 +64,9 @@ void AssetManager::init(SDL_Renderer* renderer) {
         loadSfx("alarm", "audio/alarm.wav");
         loadSfx("puzzle_win", "audio/puzzle_win.wav");
         loadSfx("puzzle_lose", "audio/puzzle_lose.wav");
+        loadSfx("explosion", "audio/explosion.wav");
+        loadSfx("glass", "audio/glass.wav");
+        loadSfx("radio_blip", "audio/radio_blip.wav");
 
         const std::string musicPath = resolveAssetPath("audio/music_stealth.wav");
         music_.reset(Mix_LoadMUS(musicPath.c_str()));
@@ -108,6 +123,29 @@ void AssetManager::playSfx(const std::string& name) const {
     if (it != sfx_.end() && it->second) {
         Mix_PlayChannel(-1, it->second.get(), 0);
     }
+}
+
+bool AssetManager::playVoice(const std::string& character, const std::string& event, int index) {
+    if (!audioReady_ || sfxVolume_ <= 0) return false;
+    const std::string key = "voice:" + character + ":" + event + "_" + std::to_string(index);
+    auto it = sfx_.find(key);
+    if (it == sfx_.end()) {
+        const std::string rel = "voice/" + character + "/" + event + "_" + std::to_string(index) + ".ogg";
+        const std::string full = resolveAssetPath(rel);
+        if (!std::filesystem::exists(full)) {
+            return false;
+        }
+        ChunkPtr chunk(Mix_LoadWAV(full.c_str()));
+        if (!chunk) {
+            return false;
+        }
+        it = sfx_.emplace(key, std::move(chunk)).first;
+    }
+    if (it->second) {
+        Mix_PlayChannel(-1, it->second.get(), 0);
+        return true;
+    }
+    return false;
 }
 
 void AssetManager::setSfxVolume(int percent) {

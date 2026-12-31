@@ -178,7 +178,8 @@ CombatStepEvents CombatSystem::update(float dt,
                                       const NS_RectF& playerRect,
                                       Vec2 playerCenter,
                                       std::vector<Guard>& guards,
-                                      bool inCombat) {
+                                      bool inCombat,
+                                      std::vector<WorldProp>* props) {
     CombatStepEvents events;
 
     player_.fireCooldown = std::max(0.0f, player_.fireCooldown - dt);
@@ -272,6 +273,46 @@ CombatStepEvents CombatSystem::update(float dt,
         if (ns_is_tile_solid(&grid, tx, ty) != 0) {
             proj.active = false;
             continue;
+        }
+
+        // Check prop collisions (cover, destructible crates, explosive barrels, glass)
+        if (props != nullptr) {
+            bool hitProp = false;
+            for (auto& prop : *props) {
+                if (prop.destroyed) continue;
+                if (pointInRect(proj.pos, prop.rect)) {
+                    proj.active = false;
+                    hitProp = true;
+                    if (prop.destructible) {
+                        prop.hp -= proj.damage;
+                        if (prop.hp <= 0) {
+                            prop.destroyed = true;
+                            const Vec2 pCenter{prop.rect.x + prop.rect.w * 0.5f,
+                                               prop.rect.y + prop.rect.h * 0.5f};
+                            if (prop.kind == PropKind::ExplosiveBarrel) {
+                                events.explosionTriggered = true;
+                                events.explosionPos = pCenter;
+                                constexpr float kRadSq = 125.0f * 125.0f;
+                                for (auto& g : guards) {
+                                    const Vec2 gc = g.center();
+                                    const float edx = gc.x - pCenter.x;
+                                    const float edy = gc.y - pCenter.y;
+                                    if (edx * edx + edy * edy <= kRadSq) {
+                                        g.setShielded(false);
+                                        g.takeDamage(90);
+                                        g.forceCombat(playerCenter);
+                                    }
+                                }
+                            } else if (prop.kind == PropKind::Glass) {
+                                events.glassBroken = true;
+                                events.glassPos = pCenter;
+                            }
+                        }
+                    }
+                    break;
+                }
+            }
+            if (hitProp) continue;
         }
 
         if (proj.fromPlayer) {

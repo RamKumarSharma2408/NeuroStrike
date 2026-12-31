@@ -79,6 +79,7 @@ bool TileMap::loadFromFile(const std::string& path, std::string& outError) {
 
     tutorialText_ = root.value("tutorialText", "");
     briefingText_ = root.value("briefing", "");
+    outdoorRain_ = (root.value("weather", "dust") == "rain");
 
     guardSpawns_.clear();
     if (root.contains("guards") && root.at("guards").is_array()) {
@@ -222,6 +223,36 @@ bool TileMap::loadFromFile(const std::string& path, std::string& outError) {
             def.period = l.value("period", 3.5f);
             def.onDuration = l.value("onDuration", 2.0f);
             lasers_.push_back(def);
+        }
+    }
+
+    props_.clear();
+    if (root.contains("props") && root.at("props").is_array()) {
+        for (const auto& p : root.at("props")) {
+            PropDef def;
+            const std::string k = p.value("kind", "crate");
+            if (k == "barrel") def.kind = PropKind::Barrel;
+            else if (k == "explosive_barrel") def.kind = PropKind::ExplosiveBarrel;
+            else if (k == "desk") def.kind = PropKind::Desk;
+            else if (k == "bed") def.kind = PropKind::Bed;
+            else if (k == "vehicle") def.kind = PropKind::Vehicle;
+            else if (k == "glass") def.kind = PropKind::Glass;
+            else def.kind = PropKind::Crate;
+            def.tileX = p.value("x", 1);
+            def.tileY = p.value("y", 1);
+            props_.push_back(def);
+        }
+    }
+
+    lamps_.clear();
+    if (root.contains("lamps") && root.at("lamps").is_array()) {
+        for (const auto& l : root.at("lamps")) {
+            LampDef def;
+            def.tileX = l.value("x", 1);
+            def.tileY = l.value("y", 1);
+            def.radius = l.value("radius", 145.0f);
+            def.flicker = l.value("flicker", false);
+            lamps_.push_back(def);
         }
     }
 

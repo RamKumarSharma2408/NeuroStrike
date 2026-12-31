@@ -3,6 +3,7 @@
 #include "ai/Guard.hpp"
 #include "combat/CombatConfig.hpp"
 #include "puzzle/Puzzle.hpp"
+#include "world/PropSystem.hpp"
 #include "world/collision.h"
 
 #include <string>
@@ -75,6 +76,9 @@ public:
     const std::vector<UpgradeStationDef>& upgradeStationDefs() const { return upgradeStations_; }
     const std::vector<SecurityCameraDef>& cameraDefs() const { return cameras_; }
     const std::vector<LaserGridDef>& laserDefs() const { return lasers_; }
+    const std::vector<PropDef>& propDefs() const { return props_; }
+    const std::vector<LampDef>& lampDefs() const { return lamps_; }
+    bool isOutdoorRain() const { return outdoorRain_; }
 
     int tileAt(int tx, int ty) const;
     void setTileAt(int tx, int ty, int value);
@@ -99,6 +103,9 @@ private:
     std::vector<UpgradeStationDef> upgradeStations_;
     std::vector<SecurityCameraDef> cameras_;
     std::vector<LaserGridDef> lasers_;
+    std::vector<PropDef> props_;
+    std::vector<LampDef> lamps_;
+    bool outdoorRain_ = false;
 };
 
 }  // namespace neurostrike

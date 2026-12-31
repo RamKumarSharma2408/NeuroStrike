@@ -3,6 +3,21 @@
   "tileSize": 48,
   "width": 40,
   "height": 26,
+  "weather": "rain",
+  "lamps": [
+    { "x": 4, "y": 22, "radius": 155.0, "flicker": true },
+    { "x": 19, "y": 12, "radius": 190.0, "flicker": false },
+    { "x": 35, "y": 4, "radius": 165.0, "flicker": true }
+  ],
+  "props": [
+    { "kind": "vehicle", "x": 2, "y": 18 },
+    { "kind": "explosive_barrel", "x": 17, "y": 10 },
+    { "kind": "explosive_barrel", "x": 22, "y": 14 },
+    { "kind": "desk", "x": 19, "y": 12 },
+    { "kind": "crate", "x": 13, "y": 22 },
+    { "kind": "glass", "x": 26, "y": 16 },
+    { "kind": "barrel", "x": 32, "y": 9 }
+  ],
   "briefing": "CIPHER: THE CORE COMMANDER HAS AN ENERGY SHIELD. HACK THE SHIELD TERMINAL, DEFUSE THE CORE BOMB, AND DEFEAT THE BOSS.",
   "playerSpawn": { "x": 2, "y": 23 },
   "extraction": { "x": 37, "y": 2 },
