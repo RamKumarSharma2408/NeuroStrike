@@ -22,15 +22,31 @@ public:
     }
 
     void followSmooth(float targetX, float targetY, int worldW, int worldH, float dt, float stiffness = 10.0f) {
-        const float maxCamX = static_cast<float>(std::max(0, worldW - viewW_));
-        const float maxCamY = static_cast<float>(std::max(0, worldH - viewH_));
-        const float desiredX = std::clamp(targetX - static_cast<float>(viewW_) * 0.5f, 0.0f, maxCamX);
-        const float desiredY = std::clamp(targetY - static_cast<float>(viewH_) * 0.5f, 0.0f, maxCamY);
+        followSmoothLookAhead(targetX, targetY, 0.0f, 0.0f, worldW, worldH, dt, stiffness);
+    }
+
+    void followSmoothLookAhead(float targetX,
+                               float targetY,
+                               float lookOffsetX,
+                               float lookOffsetY,
+                               int worldW,
+                               int worldH,
+                               float dt,
+                               float stiffness = 10.0f) {
+        const float effW = static_cast<float>(viewW_) / zoom_;
+        const float effH = static_cast<float>(viewH_) / zoom_;
+        const float maxCamX = std::max(0.0f, static_cast<float>(worldW) - effW);
+        const float maxCamY = std::max(0.0f, static_cast<float>(worldH) - effH);
+        const float desiredX = std::clamp(targetX + lookOffsetX - effW * 0.5f, 0.0f, maxCamX);
+        const float desiredY = std::clamp(targetY + lookOffsetY - effH * 0.5f, 0.0f, maxCamY);
 
         const float alpha = 1.0f - std::exp(-stiffness * std::max(0.0f, dt));
         x_ += (desiredX - x_) * alpha;
         y_ += (desiredY - y_) * alpha;
     }
+
+    void setZoom(float zoom) { zoom_ = std::clamp(zoom, 0.5f, 2.5f); }
+    float zoom() const { return zoom_; }
 
     float x() const { return x_; }
     float y() const { return y_; }
@@ -40,6 +56,7 @@ public:
 private:
     float x_ = 0.0f;
     float y_ = 0.0f;
+    float zoom_ = 1.25f;
     int viewW_ = 1280;
     int viewH_ = 720;
 };

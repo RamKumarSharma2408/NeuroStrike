@@ -2,6 +2,7 @@
 
 #include <SDL_image.h>
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <iostream>
 
@@ -32,6 +33,50 @@ void AssetManager::init(SDL_Renderer* renderer) {
             SDL_FillRect(surf, nullptr, SDL_MapRGBA(surf->format, 255, 0, 255, 255));
             missingTex_.reset(SDL_CreateTextureFromSurface(renderer, surf));
             SDL_FreeSurface(surf);
+        }
+
+        // Procedural soft radial drop-shadow texture (64x64)
+        SDL_Surface* shadowSurf = SDL_CreateRGBSurfaceWithFormat(0, 64, 64, 32, SDL_PIXELFORMAT_RGBA32);
+        if (shadowSurf != nullptr) {
+            auto* px = static_cast<Uint32*>(shadowSurf->pixels);
+            for (int y = 0; y < 64; ++y) {
+                for (int x = 0; x < 64; ++x) {
+                    const float dx = (static_cast<float>(x) - 31.5f) / 31.5f;
+                    const float dy = (static_cast<float>(y) - 31.5f) / 31.5f;
+                    const float d = std::sqrt(dx * dx + dy * dy);
+                    const float a = std::max(0.0f, 1.0f - d);
+                    const Uint8 alpha = static_cast<Uint8>(std::clamp(a * a * 165.0f, 0.0f, 255.0f));
+                    px[y * 64 + x] = SDL_MapRGBA(shadowSurf->format, 0, 0, 0, alpha);
+                }
+            }
+            TexturePtr tex(SDL_CreateTextureFromSurface(renderer, shadowSurf));
+            if (tex) {
+                SDL_SetTextureBlendMode(tex.get(), SDL_BLENDMODE_BLEND);
+                textures_["soft_shadow"] = std::move(tex);
+            }
+            SDL_FreeSurface(shadowSurf);
+        }
+
+        // Procedural soft radial light texture (128x128) for additive lightmap
+        SDL_Surface* lightSurf = SDL_CreateRGBSurfaceWithFormat(0, 128, 128, 32, SDL_PIXELFORMAT_RGBA32);
+        if (lightSurf != nullptr) {
+            auto* px = static_cast<Uint32*>(lightSurf->pixels);
+            for (int y = 0; y < 128; ++y) {
+                for (int x = 0; x < 128; ++x) {
+                    const float dx = (static_cast<float>(x) - 63.5f) / 63.5f;
+                    const float dy = (static_cast<float>(y) - 63.5f) / 63.5f;
+                    const float d = std::sqrt(dx * dx + dy * dy);
+                    const float falloff = std::max(0.0f, 1.0f - d);
+                    const Uint8 intensity = static_cast<Uint8>(std::clamp(falloff * falloff * 255.0f, 0.0f, 255.0f));
+                    px[y * 128 + x] = SDL_MapRGBA(lightSurf->format, intensity, intensity, intensity, 255);
+                }
+            }
+            TexturePtr tex(SDL_CreateTextureFromSurface(renderer, lightSurf));
+            if (tex) {
+                SDL_SetTextureBlendMode(tex.get(), SDL_BLENDMODE_ADD);
+                textures_["soft_light"] = std::move(tex);
+            }
+            SDL_FreeSurface(lightSurf);
         }
     }
 

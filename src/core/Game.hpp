@@ -82,16 +82,17 @@ private:
     void toggleFullscreen();
     char computeRank() const;
     void switchSaveSlot(int slot);
-    void renderVisionCone(const Guard& guard, float camX, float camY);
-    void renderHazards(float camX, float camY);
-    void renderPropsAndLamps(float camX, float camY);
-    void renderInteractables(float camX, float camY);
-    void renderExtraction(float camX, float camY);
-    void renderObjectiveArrow(float camX, float camY);
+    void renderVisionCone(const Guard& guard, float camX, float camY, float zoom);
+    void renderLightMap(float camX, float camY, float zoom);
+    void renderHazards(float camX, float camY, float zoom);
+    void renderPropsAndLamps(float camX, float camY, float zoom);
+    void renderInteractables(float camX, float camY, float zoom);
+    void renderExtraction(float camX, float camY, float zoom);
+    void renderObjectiveArrow(float camX, float camY, float zoom);
     void renderMinimap();
     void renderHud();
     void renderDeathOverlay();
-    void renderDebugOverlay(float camX, float camY);
+    void renderDebugOverlay(float camX, float camY, float zoom);
 
     bool running_ = false;
     bool sdlInitialized_ = false;
@@ -114,6 +115,7 @@ private:
 
     WindowPtr window_;
     RendererPtr renderer_;
+    TexturePtr lightMap_;
     AssetManager assets_;
     Atmosphere atmosphere_;
     DialogueManager dialogue_;

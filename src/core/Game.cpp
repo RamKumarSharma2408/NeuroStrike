@@ -57,6 +57,32 @@ void drawCircleOutline(SDL_Renderer* renderer, float cx, float cy, float radius,
     }
 }
 
+SDL_Rect worldToScreenRect(float wx, float wy, float ww, float wh, float camX, float camY, float zoom) {
+    return SDL_Rect{
+        static_cast<int>(std::lround((wx - camX) * zoom)),
+        static_cast<int>(std::lround((wy - camY) * zoom)),
+        std::max(1, static_cast<int>(std::lround(ww * zoom))),
+        std::max(1, static_cast<int>(std::lround(wh * zoom)))
+    };
+}
+
+void drawSoftShadow(SDL_Renderer* renderer,
+                    SDL_Texture* shadowTex,
+                    float wx,
+                    float wy,
+                    float ww,
+                    float wh,
+                    float camX,
+                    float camY,
+                    float zoom,
+                    Uint8 alpha = 145) {
+    if (shadowTex == nullptr) return;
+    SDL_SetTextureAlphaMod(shadowTex, alpha);
+    const SDL_Rect sr = worldToScreenRect(
+        wx + ww * 0.10f, wy + wh * 0.22f, ww * 1.05f, wh * 0.90f, camX, camY, zoom);
+    SDL_RenderCopy(renderer, shadowTex, nullptr, &sr);
+}
+
 void drawHudBar(SDL_Renderer* renderer, int x, int y, int w, int h, float ratio, SDL_Color fillCol) {
     SDL_Rect bg{x - 2, y - 2, w + 4, h + 4};
     SDL_SetRenderDrawColor(renderer, 12, 14, 18, 210);
@@ -134,6 +160,15 @@ bool Game::init(const std::string& /*levelPath*/, std::string& outError) {
         return false;
     }
     SDL_SetRenderDrawBlendMode(renderer_.get(), SDL_BLENDMODE_BLEND);
+
+    lightMap_.reset(SDL_CreateTexture(renderer_.get(),
+                                      SDL_PIXELFORMAT_RGBA8888,
+                                      SDL_TEXTUREACCESS_TARGET,
+                                      camera_.viewWidth(),
+                                      camera_.viewHeight()));
+    if (lightMap_) {
+        SDL_SetTextureBlendMode(lightMap_.get(), SDL_BLENDMODE_MOD);
+    }
 
     assets_.init(renderer_.get());
     assets_.setSfxVolume(saveData_.sfxVolume);
@@ -359,6 +394,7 @@ void Game::run() {
     }
 
     assets_.shutdown();
+    lightMap_.reset();
     renderer_.reset();
     window_.reset();
     if (sdlInitialized_) {
@@ -410,6 +446,7 @@ bool Game::captureScreenshots(const std::string& outDir, std::string& outError) 
     }
 
     assets_.shutdown();
+    lightMap_.reset();
     renderer_.reset();
     window_.reset();
     if (sdlInitialized_) {
@@ -914,8 +951,9 @@ void Game::update(float dt) {
     int mouseX = 0;
     int mouseY = 0;
     const Uint32 mouseButtons = SDL_GetMouseState(&mouseX, &mouseY);
-    const float aimX = (static_cast<float>(mouseX) + camera_.x()) - playerCenter.x;
-    const float aimY = (static_cast<float>(mouseY) + camera_.y()) - playerCenter.y;
+    const float zoom = camera_.zoom();
+    const float aimX = (static_cast<float>(mouseX) / zoom + camera_.x()) - playerCenter.x;
+    const float aimY = (static_cast<float>(mouseY) / zoom + camera_.y()) - playerCenter.y;
     const float aimLen = std::sqrt(aimX * aimX + aimY * aimY);
     if (aimLen > 1e-4f) {
         aimDir_ = Vec2{aimX / aimLen, aimY / aimLen};
@@ -1100,7 +1138,9 @@ void Game::update(float dt) {
 
     const int worldW = tileMap_.width() * tileMap_.tileSize();
     const int worldH = tileMap_.height() * tileMap_.tileSize();
-    camera_.followSmooth(playerCenter.x, playerCenter.y, worldW, worldH, dt, 10.0f);
+    camera_.followSmoothLookAhead(playerCenter.x, playerCenter.y,
+                                  aimDir_.x * 38.0f, aimDir_.y * 38.0f,
+                                  worldW, worldH, dt, 10.0f);
 }
 
 void Game::render() {
@@ -1137,232 +1177,247 @@ void Game::renderFrame() {
     }
 
     const int ts = tileMap_.tileSize();
+    const float zoom = camera_.zoom();
     const float camX = camera_.x() + shakeX;
     const float camY = camera_.y() + shakeY;
+    const float viewWorldW = static_cast<float>(camera_.viewWidth()) / zoom;
+    const float viewWorldH = static_cast<float>(camera_.viewHeight()) / zoom;
 
     const int startTx = std::max(0, static_cast<int>(std::floor(camX / static_cast<float>(ts))));
     const int endTx = std::min(tileMap_.width() - 1,
-                               static_cast<int>(std::floor((camX + static_cast<float>(camera_.viewWidth())) /
-                                                           static_cast<float>(ts))));
+                               static_cast<int>(std::floor((camX + viewWorldW) / static_cast<float>(ts))));
     const int startTy = std::max(0, static_cast<int>(std::floor(camY / static_cast<float>(ts))));
     const int endTy = std::min(tileMap_.height() - 1,
-                               static_cast<int>(std::floor((camY + static_cast<float>(camera_.viewHeight())) /
-                                                           static_cast<float>(ts))));
+                               static_cast<int>(std::floor((camY + viewWorldH) / static_cast<float>(ts))));
 
     SDL_Texture* floorTex = assets_.texture("floor");
     SDL_Texture* wallTex = assets_.texture("wall");
+    SDL_Texture* shadowTex = assets_.texture("soft_shadow");
+    SDL_Texture* softLightTex = assets_.texture("soft_light");
+
+    // LAYER 1: Ground
     for (int ty = startTy; ty <= endTy; ++ty) {
         for (int tx = startTx; tx <= endTx; ++tx) {
-            SDL_Rect tileRect{
-                static_cast<int>(std::lround(static_cast<float>(tx * ts) - camX)),
-                static_cast<int>(std::lround(static_cast<float>(ty * ts) - camY)),
-                ts,
-                ts
-            };
-            if (tileMap_.tileAt(tx, ty) == 1) {
-                if (wallTex != nullptr) {
-                    SDL_RenderCopy(renderer_.get(), wallTex, nullptr, &tileRect);
-                } else {
-                    SDL_SetRenderDrawColor(renderer_.get(), 68, 76, 92, 255);
-                    SDL_RenderFillRect(renderer_.get(), &tileRect);
-                    SDL_SetRenderDrawColor(renderer_.get(), 46, 52, 64, 255);
-                    SDL_RenderDrawRect(renderer_.get(), &tileRect);
-                }
-            } else {
-                if (floorTex != nullptr) {
-                    SDL_RenderCopy(renderer_.get(), floorTex, nullptr, &tileRect);
-                } else {
-                    SDL_SetRenderDrawColor(renderer_.get(), 28, 33, 42, 255);
-                    SDL_RenderFillRect(renderer_.get(), &tileRect);
-                    SDL_SetRenderDrawColor(renderer_.get(), 36, 42, 54, 255);
-                    SDL_RenderDrawRect(renderer_.get(), &tileRect);
-                }
+            const SDL_Rect tileRect = worldToScreenRect(
+                static_cast<float>(tx * ts), static_cast<float>(ty * ts),
+                static_cast<float>(ts), static_cast<float>(ts), camX, camY, zoom);
+            if (tileMap_.tileAt(tx, ty) != 1) {
+                SDL_RenderCopy(renderer_.get(), floorTex, nullptr, &tileRect);
                 if (tileMap_.tileAt(tx, ty) == 2) {
-                    SDL_SetRenderDrawColor(renderer_.get(), 8, 10, 22, 165);
+                    SDL_SetRenderDrawColor(renderer_.get(), 8, 12, 24, 130);
                     SDL_RenderFillRect(renderer_.get(), &tileRect);
                 }
             }
         }
     }
 
-    atmosphere_.renderWorld(renderer_.get(), camX, camY);
-    renderExtraction(camX, camY);
-    renderPropsAndLamps(camX, camY);
-    renderInteractables(camX, camY);
-    renderHazards(camX, camY);
+    // LAYER 2: Ground details (footprints, casings, critters, extraction pad)
+    atmosphere_.renderWorld(renderer_.get(), camX, camY, zoom);
+    renderExtraction(camX, camY, zoom);
 
-    for (const auto& guard : guards_) {
-        renderVisionCone(guard, camX, camY);
+    // LAYER 3: Drop shadows under walls, props, pickups, guards, player
+    for (int ty = startTy; ty <= endTy; ++ty) {
+        for (int tx = startTx; tx <= endTx; ++tx) {
+            if (tileMap_.tileAt(tx, ty) == 1) {
+                drawSoftShadow(renderer_.get(), shadowTex,
+                               static_cast<float>(tx * ts), static_cast<float>(ty * ts),
+                               static_cast<float>(ts), static_cast<float>(ts), camX, camY, zoom, 135);
+            }
+        }
     }
-
+    for (const auto& prop : props_) {
+        if (!prop.destroyed) {
+            drawSoftShadow(renderer_.get(), shadowTex,
+                           prop.rect.x, prop.rect.y, prop.rect.w, prop.rect.h, camX, camY, zoom, 140);
+        }
+    }
     for (const auto& p : combat_.pickups()) {
-        if (!p.active) {
-            continue;
-        }
-        SDL_Rect pr{
-            static_cast<int>(std::lround(p.rect.x - camX)),
-            static_cast<int>(std::lround(p.rect.y - camY)),
-            static_cast<int>(std::lround(p.rect.w)),
-            static_cast<int>(std::lround(p.rect.h))
-        };
-        if (p.type == PickupType::Health) {
-            if (SDL_Texture* tex = assets_.texture("pickup_hp")) {
-                SDL_RenderCopy(renderer_.get(), tex, nullptr, &pr);
-            } else {
-                SDL_SetRenderDrawColor(renderer_.get(), 70, 200, 110, 255);
-                SDL_RenderFillRect(renderer_.get(), &pr);
-                SDL_SetRenderDrawColor(renderer_.get(), 245, 255, 245, 255);
-                SDL_Rect hBar{pr.x + 4, pr.y + pr.h / 2 - 2, pr.w - 8, 4};
-                SDL_Rect vBar{pr.x + pr.w / 2 - 2, pr.y + 4, 4, pr.h - 8};
-                SDL_RenderFillRect(renderer_.get(), &hBar);
-                SDL_RenderFillRect(renderer_.get(), &vBar);
-            }
-        } else {
-            if (SDL_Texture* tex = assets_.texture("pickup_ammo")) {
-                SDL_RenderCopy(renderer_.get(), tex, nullptr, &pr);
-            } else {
-                SDL_SetRenderDrawColor(renderer_.get(), 235, 180, 50, 255);
-                SDL_RenderFillRect(renderer_.get(), &pr);
-                SDL_SetRenderDrawColor(renderer_.get(), 45, 35, 15, 255);
-                SDL_Rect stripe{pr.x + 3, pr.y + pr.h / 2 - 2, pr.w - 6, 4};
-                SDL_RenderFillRect(renderer_.get(), &stripe);
-            }
+        if (p.active) {
+            drawSoftShadow(renderer_.get(), shadowTex,
+                           p.rect.x, p.rect.y, p.rect.w, p.rect.h, camX, camY, zoom, 110);
         }
     }
-
-    if (debugOverlay_) {
-        renderDebugOverlay(camX, camY);
-    }
-
-    SDL_Texture* guardTex = assets_.texture("guard");
     for (const auto& guard : guards_) {
         const NS_RectF gr = guard.rect();
-        const SDL_Color col = guard.hitFlashActive()
-                                  ? SDL_Color{255, 255, 255, 255}
-                                  : colorForAlertState(guard.alertState());
-        const int drawSize = static_cast<int>(std::lround(std::max(gr.w, gr.h) * 1.45f));
-        SDL_Rect guardDraw{
-            static_cast<int>(std::lround(gr.x + gr.w * 0.5f - camX)) - drawSize / 2,
-            static_cast<int>(std::lround(gr.y + gr.h * 0.5f - camY)) - drawSize / 2,
-            drawSize,
-            drawSize
-        };
-        if (guardTex != nullptr) {
+        drawSoftShadow(renderer_.get(), shadowTex, gr.x, gr.y, gr.w, gr.h, camX, camY, zoom, 145);
+    }
+    drawSoftShadow(renderer_.get(), shadowTex,
+                   playerRect_.x, playerRect_.y, playerRect_.w, playerRect_.h, camX, camY, zoom, 150);
+
+    // LAYER 4: Walls & Props
+    for (int ty = startTy; ty <= endTy; ++ty) {
+        for (int tx = startTx; tx <= endTx; ++tx) {
+            if (tileMap_.tileAt(tx, ty) == 1) {
+                const SDL_Rect tileRect = worldToScreenRect(
+                    static_cast<float>(tx * ts), static_cast<float>(ty * ts),
+                    static_cast<float>(ts), static_cast<float>(ts), camX, camY, zoom);
+                SDL_RenderCopy(renderer_.get(), wallTex, nullptr, &tileRect);
+            }
+        }
+    }
+    renderPropsAndLamps(camX, camY, zoom);
+    renderInteractables(camX, camY, zoom);
+    renderHazards(camX, camY, zoom);
+
+    for (const auto& p : combat_.pickups()) {
+        if (!p.active) continue;
+        const SDL_Rect pr = worldToScreenRect(p.rect.x, p.rect.y, p.rect.w, p.rect.h, camX, camY, zoom);
+        SDL_Texture* tex = assets_.texture(p.type == PickupType::Health ? "pickup_hp" : "pickup_ammo");
+        SDL_RenderCopy(renderer_.get(), tex, nullptr, &pr);
+    }
+
+    // LAYER 5: Characters (Y-sorted) & Projectiles
+    struct CharDrawItem {
+        float sortY = 0.0f;
+        int guardIndex = -1;
+    };
+    std::vector<CharDrawItem> charOrder;
+    charOrder.reserve(guards_.size() + 1);
+    for (size_t i = 0; i < guards_.size(); ++i) {
+        const NS_RectF gr = guards_[i].rect();
+        charOrder.push_back(CharDrawItem{gr.y + gr.h, static_cast<int>(i)});
+    }
+    charOrder.push_back(CharDrawItem{playerRect_.y + playerRect_.h, -1});
+    std::sort(charOrder.begin(), charOrder.end(),
+              [](const CharDrawItem& a, const CharDrawItem& b) { return a.sortY < b.sortY; });
+
+    SDL_Texture* guardTex = assets_.texture("guard");
+    const auto& pStats = combat_.player();
+    const float walkSpeed = std::sqrt(playerVel_.x * playerVel_.x + playerVel_.y * playerVel_.y);
+    const float bobY = (walkSpeed > 20.0f) ? std::sin(animClock_ * 14.0f) * 2.0f : 0.0f;
+    const float recoilX = -aimDir_.x * playerRecoil_;
+    const float recoilY = -aimDir_.y * playerRecoil_;
+
+    for (const auto& item : charOrder) {
+        if (item.guardIndex >= 0) {
+            const auto& guard = guards_[static_cast<size_t>(item.guardIndex)];
+            const NS_RectF gr = guard.rect();
+            const SDL_Color col = guard.hitFlashActive()
+                                      ? SDL_Color{255, 255, 255, 255}
+                                      : colorForAlertState(guard.alertState());
+            const float drawSz = std::max(gr.w, gr.h) * 1.45f;
+            const SDL_Rect guardDraw = worldToScreenRect(
+                gr.x + gr.w * 0.5f - drawSz * 0.5f,
+                gr.y + gr.h * 0.5f - drawSz * 0.5f,
+                drawSz, drawSz, camX, camY, zoom);
             SDL_SetTextureColorMod(guardTex, col.r, col.g, col.b);
             const double angleDeg = static_cast<double>(guard.facingRad()) * (180.0 / 3.141592653589793);
             SDL_RenderCopyEx(renderer_.get(), guardTex, nullptr, &guardDraw, angleDeg, nullptr, SDL_FLIP_NONE);
-        }
 
-        if (guard.isShielded()) {
-            SDL_SetRenderDrawColor(renderer_.get(), 80, 215, 255, 210);
-            drawCircleOutline(renderer_.get(),
-                              gr.x + gr.w * 0.5f - camX,
-                              gr.y + gr.h * 0.5f - camY,
-                              gr.w * 0.72f, 20);
-        }
+            if (guard.isShielded() && softLightTex != nullptr) {
+                SDL_SetTextureColorMod(softLightTex, 75, 215, 255);
+                SDL_SetTextureAlphaMod(softLightTex, 120);
+                const SDL_Rect aura = worldToScreenRect(
+                    gr.x + gr.w * 0.5f - drawSz * 0.8f,
+                    gr.y + gr.h * 0.5f - drawSz * 0.8f,
+                    drawSz * 1.6f, drawSz * 1.6f, camX, camY, zoom);
+                SDL_RenderCopy(renderer_.get(), softLightTex, nullptr, &aura);
+                SDL_SetTextureAlphaMod(softLightTex, 255);
+            }
 
-        if (guard.health() < guard.maxHealth()) {
-            const float hpRatio = static_cast<float>(guard.health()) / static_cast<float>(guard.maxHealth());
-            SDL_Rect hpBg{guardDraw.x, guardDraw.y - 7, guardDraw.w, 4};
-            SDL_SetRenderDrawColor(renderer_.get(), 20, 20, 20, 220);
-            SDL_RenderFillRect(renderer_.get(), &hpBg);
-            SDL_Rect hpFill{guardDraw.x, guardDraw.y - 7,
-                            static_cast<int>(std::lround(static_cast<float>(guardDraw.w) * hpRatio)), 4};
-            SDL_SetRenderDrawColor(renderer_.get(), 235, 70, 70, 255);
-            SDL_RenderFillRect(renderer_.get(), &hpFill);
+            if (guard.health() < guard.maxHealth()) {
+                const float hpRatio = static_cast<float>(guard.health()) / static_cast<float>(guard.maxHealth());
+                SDL_Rect hpBg{guardDraw.x, guardDraw.y - 7, guardDraw.w, 4};
+                SDL_SetRenderDrawColor(renderer_.get(), 20, 20, 20, 220);
+                SDL_RenderFillRect(renderer_.get(), &hpBg);
+                SDL_Rect hpFill{guardDraw.x, guardDraw.y - 7,
+                                static_cast<int>(std::lround(static_cast<float>(guardDraw.w) * hpRatio)), 4};
+                SDL_SetRenderDrawColor(renderer_.get(), 235, 70, 70, 255);
+                SDL_RenderFillRect(renderer_.get(), &hpFill);
+            }
+        } else {
+            const float pDrawSz = std::max(playerRect_.w, playerRect_.h) * 1.45f;
+            const SDL_Rect playerDraw = worldToScreenRect(
+                playerRect_.x + playerRect_.w * 0.5f - pDrawSz * 0.5f + recoilX,
+                playerRect_.y + playerRect_.h * 0.5f - pDrawSz * 0.5f + bobY + recoilY,
+                pDrawSz, pDrawSz, camX, camY, zoom);
+            SDL_Texture* playerTex = assets_.texture("player");
+            if (pStats.hitFlashTimer > 0.0f) {
+                SDL_SetTextureColorMod(playerTex, 255, 110, 110);
+            } else {
+                SDL_SetTextureColorMod(playerTex, 255, 255, 255);
+            }
+            const double aimDeg = std::atan2(static_cast<double>(aimDir_.y),
+                                             static_cast<double>(aimDir_.x)) *
+                                  (180.0 / 3.141592653589793);
+            SDL_RenderCopyEx(renderer_.get(), playerTex, nullptr, &playerDraw, aimDeg, nullptr, SDL_FLIP_NONE);
         }
     }
 
+    // Glowing tracer quads for projectiles
     for (const auto& proj : combat_.projectiles()) {
-        SDL_Rect bullet{
-            static_cast<int>(std::lround(proj.pos.x - camX)) - 3,
-            static_cast<int>(std::lround(proj.pos.y - camY)) - 3,
-            6,
-            6
+        const float len = std::sqrt(proj.vel.x * proj.vel.x + proj.vel.y * proj.vel.y);
+        const float ux = (len > 1e-3f) ? (proj.vel.x / len) : 1.0f;
+        const float uy = (len > 1e-3f) ? (proj.vel.y / len) : 0.0f;
+        const float nx = -uy * 2.2f * zoom;
+        const float ny = ux * 2.2f * zoom;
+        const float sx = (proj.pos.x - camX) * zoom;
+        const float sy = (proj.pos.y - camY) * zoom;
+        const float tx = sx - ux * 14.0f * zoom;
+        const float ty = sy - uy * 14.0f * zoom;
+        const SDL_Color headCol = proj.fromPlayer ? SDL_Color{150, 248, 255, 255} : SDL_Color{255, 110, 80, 255};
+        const SDL_Color tailCol{headCol.r, headCol.g, headCol.b, 0};
+        const std::array<SDL_Vertex, 6> tVerts{
+            SDL_Vertex{SDL_FPoint{sx + nx, sy + ny}, headCol, {0.0f, 0.0f}},
+            SDL_Vertex{SDL_FPoint{sx - nx, sy - ny}, headCol, {0.0f, 0.0f}},
+            SDL_Vertex{SDL_FPoint{tx, ty}, tailCol, {0.0f, 0.0f}},
+            SDL_Vertex{SDL_FPoint{sx + nx, sy + ny}, headCol, {0.0f, 0.0f}},
+            SDL_Vertex{SDL_FPoint{tx, ty}, tailCol, {0.0f, 0.0f}},
+            SDL_Vertex{SDL_FPoint{sx - nx, sy - ny}, headCol, {0.0f, 0.0f}}
         };
-        if (proj.fromPlayer) {
-            SDL_SetRenderDrawColor(renderer_.get(), 130, 245, 255, 255);
-        } else {
-            SDL_SetRenderDrawColor(renderer_.get(), 255, 95, 75, 255);
-        }
-        SDL_RenderFillRect(renderer_.get(), &bullet);
+        SDL_RenderGeometry(renderer_.get(), nullptr, tVerts.data(), static_cast<int>(tVerts.size()), nullptr, 0);
     }
 
-    const auto& pStats = combat_.player();
-    const float walkSpeed = std::sqrt(playerVel_.x * playerVel_.x + playerVel_.y * playerVel_.y);
-    const int bobY = (walkSpeed > 20.0f) ? static_cast<int>(std::lround(std::sin(animClock_ * 14.0f) * 2.0f)) : 0;
-    const int recoilX = static_cast<int>(std::lround(-aimDir_.x * playerRecoil_));
-    const int recoilY = static_cast<int>(std::lround(-aimDir_.y * playerRecoil_));
-    const int pDrawSize = static_cast<int>(std::lround(std::max(playerRect_.w, playerRect_.h) * 1.45f));
-    SDL_Rect playerDraw{
-        static_cast<int>(std::lround(playerRect_.x + playerRect_.w * 0.5f - camX)) - pDrawSize / 2 + recoilX,
-        static_cast<int>(std::lround(playerRect_.y + playerRect_.h * 0.5f - camY)) - pDrawSize / 2 + bobY + recoilY,
-        pDrawSize,
-        pDrawSize
-    };
-    if (SDL_Texture* playerTex = assets_.texture("player")) {
-        if (pStats.hitFlashTimer > 0.0f) {
-            SDL_SetTextureColorMod(playerTex, 255, 110, 110);
-        } else {
-            SDL_SetTextureColorMod(playerTex, 255, 255, 255);
-        }
-        const double aimDeg = std::atan2(static_cast<double>(aimDir_.y),
-                                         static_cast<double>(aimDir_.x)) *
-                              (180.0 / 3.141592653589793);
-        SDL_RenderCopyEx(renderer_.get(), playerTex, nullptr, &playerDraw, aimDeg, nullptr, SDL_FLIP_NONE);
+    const float px = (playerRect_.x + playerRect_.w * 0.5f - camX) * zoom;
+    const float py = (playerRect_.y + playerRect_.h * 0.5f - camY) * zoom;
+
+    if (pStats.muzzleFlashTimer > 0.0f && softLightTex != nullptr) {
+        const float mx = playerRect_.x + playerRect_.w * 0.5f + pStats.muzzleDir.x * 22.0f;
+        const float my = playerRect_.y + playerRect_.h * 0.5f + pStats.muzzleDir.y * 22.0f;
+        SDL_SetTextureColorMod(softLightTex, 255, 235, 135);
+        SDL_SetTextureAlphaMod(softLightTex, 235);
+        const SDL_Rect fr = worldToScreenRect(mx - 18.0f, my - 18.0f, 36.0f, 36.0f, camX, camY, zoom);
+        SDL_RenderCopy(renderer_.get(), softLightTex, nullptr, &fr);
+        SDL_SetTextureAlphaMod(softLightTex, 255);
     }
 
-    const float px = playerRect_.x + playerRect_.w * 0.5f - camX;
-    const float py = playerRect_.y + playerRect_.h * 0.5f - camY;
-    SDL_SetRenderDrawColor(renderer_.get(), 220, 245, 235, 190);
-    SDL_RenderDrawLineF(renderer_.get(), px, py, px + aimDir_.x * 24.0f, py + aimDir_.y * 24.0f);
-
-    if (pStats.muzzleFlashTimer > 0.0f) {
-        const float mx = px + pStats.muzzleDir.x * 20.0f;
-        const float my = py + pStats.muzzleDir.y * 20.0f;
-        SDL_Rect flash{
-            static_cast<int>(std::lround(mx)) - 5,
-            static_cast<int>(std::lround(my)) - 5,
-            10,
-            10
-        };
-        SDL_SetRenderDrawColor(renderer_.get(), 255, 240, 130, 245);
-        SDL_RenderFillRect(renderer_.get(), &flash);
-    }
-
-    // Decoys & particles
     for (const auto& d : combat_.decoys()) {
-        SDL_Rect dr{
-            static_cast<int>(std::lround(d.pos.x - camX)) - 4,
-            static_cast<int>(std::lround(d.pos.y - camY)) - 4,
-            8,
-            8
-        };
-        SDL_SetRenderDrawColor(renderer_.get(), 110, 225, 255, 240);
-        SDL_RenderFillRect(renderer_.get(), &dr);
-        if (d.landed) {
-            drawCircleOutline(renderer_.get(), d.pos.x - camX, d.pos.y - camY,
-                              (0.35f - d.pulseTimer) * 480.0f, 24);
+        if (softLightTex != nullptr) {
+            SDL_SetTextureColorMod(softLightTex, 110, 225, 255);
+            SDL_SetTextureAlphaMod(softLightTex, 220);
+            const float rad = d.landed ? (0.35f - d.pulseTimer) * 260.0f + 10.0f : 10.0f;
+            const SDL_Rect dr = worldToScreenRect(d.pos.x - rad, d.pos.y - rad, rad * 2.0f, rad * 2.0f, camX, camY, zoom);
+            SDL_RenderCopy(renderer_.get(), softLightTex, nullptr, &dr);
+            SDL_SetTextureAlphaMod(softLightTex, 255);
         }
     }
-    particles_.render(renderer_.get(), camX, camY);
 
+    // LAYER 6: Roofs & Tree Canopies (fade when player is under them)
+
+    // LAYER 7: Lighting (render-target night darkness + additive lights + soft raycasted cones)
+    renderLightMap(camX, camY, zoom);
+    for (const auto& guard : guards_) {
+        renderVisionCone(guard, camX, camY, zoom);
+    }
+
+    // LAYER 8: Particles & Weather
+    particles_.render(renderer_.get(), camX, camY, zoom, softLightTex);
     atmosphere_.renderScreenWeather(renderer_.get());
 
-    // Subtle night-ops darkness vignette
-    SDL_SetRenderDrawColor(renderer_.get(), 6, 9, 16, 40);
-    SDL_Rect fullDim{0, 0, camera_.viewWidth(), camera_.viewHeight()};
-    SDL_RenderFillRect(renderer_.get(), &fullDim);
-
+    // LAYER 9: UI & Debug
     if (findTakedownTarget() >= 0 && stateManager_.state() == GameState::Explore) {
         BitmapFont::drawText(renderer_.get(), "[F] TAKEDOWN",
                              static_cast<int>(std::lround(px)) - 38,
-                             static_cast<int>(std::lround(py)) - 34, 1,
+                             static_cast<int>(std::lround(py)) - 38, 1,
                              SDL_Color{120, 255, 190, 255});
     }
 
-    renderObjectiveArrow(camX, camY);
+    renderObjectiveArrow(camX, camY, zoom);
     renderHud();
+
+    if (debugOverlay_) {
+        renderDebugOverlay(camX, camY, zoom);
+    }
     renderMinimap();
     dialogue_.render(renderer_.get(), camera_.viewWidth(), camera_.viewHeight(), assets_);
 
@@ -1401,76 +1456,56 @@ void Game::renderFrame() {
     }
 }
 
-void Game::renderExtraction(float camX, float camY) {
-    const int ts = tileMap_.tileSize();
+void Game::renderExtraction(float camX, float camY, float zoom) {
+    const float ts = static_cast<float>(tileMap_.tileSize());
     const bool ready = allObjectivesComplete();
-    SDL_Rect ext{
-        static_cast<int>(std::lround(static_cast<float>(tileMap_.extractionTileX() * ts) - camX)) + 4,
-        static_cast<int>(std::lround(static_cast<float>(tileMap_.extractionTileY() * ts) - camY)) + 4,
-        ts - 8,
-        ts - 8
-    };
+    const SDL_Rect ext = worldToScreenRect(
+        static_cast<float>(tileMap_.extractionTileX()) * ts + 4.0f,
+        static_cast<float>(tileMap_.extractionTileY()) * ts + 4.0f,
+        ts - 8.0f, ts - 8.0f, camX, camY, zoom);
+    SDL_Texture* extTex = assets_.texture("extraction");
     if (ready) {
-        if (SDL_Texture* extTex = assets_.texture("extraction")) {
-            SDL_RenderCopy(renderer_.get(), extTex, nullptr, &ext);
-        } else {
-            SDL_SetRenderDrawColor(renderer_.get(), 65, 225, 130, 175);
-            SDL_RenderFillRect(renderer_.get(), &ext);
-            SDL_SetRenderDrawColor(renderer_.get(), 200, 255, 220, 255);
-            SDL_RenderDrawRect(renderer_.get(), &ext);
-        }
+        SDL_SetTextureColorMod(extTex, 180, 255, 200);
+        SDL_SetTextureAlphaMod(extTex, 255);
+        SDL_RenderCopy(renderer_.get(), extTex, nullptr, &ext);
         BitmapFont::drawText(renderer_.get(), "EXIT", ext.x + 6, ext.y - 14, 1,
                              SDL_Color{120, 255, 175, 255});
     } else {
-        SDL_SetRenderDrawColor(renderer_.get(), 140, 145, 160, 130);
-        SDL_RenderDrawRect(renderer_.get(), &ext);
+        SDL_SetTextureColorMod(extTex, 120, 130, 150);
+        SDL_SetTextureAlphaMod(extTex, 145);
+        SDL_RenderCopy(renderer_.get(), extTex, nullptr, &ext);
+        SDL_SetTextureAlphaMod(extTex, 255);
         BitmapFont::drawText(renderer_.get(), "EXT", ext.x + 8, ext.y + 14, 1,
-                             SDL_Color{140, 145, 160, 180});
+                             SDL_Color{140, 145, 160, 190});
     }
 }
 
-void Game::renderInteractables(float camX, float camY) {
-    const int ts = tileMap_.tileSize();
+void Game::renderInteractables(float camX, float camY, float zoom) {
+    const float ts = static_cast<float>(tileMap_.tileSize());
     const int nearbyIdx = findNearbyInteractable();
     const int nearbyUpgIdx = findNearbyUpgradeStation();
 
     for (size_t i = 0; i < interactables_.size(); ++i) {
         const auto& item = interactables_[i];
-        SDL_Rect r{
-            static_cast<int>(std::lround(static_cast<float>(item.def.tileX * ts) - camX)) + 6,
-            static_cast<int>(std::lround(static_cast<float>(item.def.tileY * ts) - camY)) + 6,
-            ts - 12,
-            ts - 12
-        };
-
-        if (item.solved) {
-            if (item.def.kind == InteractableKind::Door) {
-                SDL_SetRenderDrawColor(renderer_.get(), 55, 130, 85, 140);
-                SDL_RenderDrawRect(renderer_.get(), &r);
-            } else {
-                SDL_SetRenderDrawColor(renderer_.get(), 65, 160, 100, 200);
-                SDL_RenderFillRect(renderer_.get(), &r);
-            }
-            continue;
-        }
+        const SDL_Rect r = worldToScreenRect(
+            static_cast<float>(item.def.tileX) * ts + 6.0f,
+            static_cast<float>(item.def.tileY) * ts + 6.0f,
+            ts - 12.0f, ts - 12.0f, camX, camY, zoom);
 
         const char* texKey = (item.def.kind == InteractableKind::Door) ? "door_locked"
                              : (item.def.kind == InteractableKind::AlarmPanel) ? "alarm"
                                                                                : "terminal";
-        if (SDL_Texture* tex = assets_.texture(texKey)) {
+        SDL_Texture* tex = assets_.texture(texKey);
+        if (item.solved) {
+            SDL_SetTextureColorMod(tex, 95, 225, 135);
+            SDL_SetTextureAlphaMod(tex, item.def.kind == InteractableKind::Door ? 90 : 185);
             SDL_RenderCopy(renderer_.get(), tex, nullptr, &r);
-        } else {
-            if (item.def.kind == InteractableKind::Door) {
-                SDL_SetRenderDrawColor(renderer_.get(), 200, 115, 45, 255);
-            } else if (item.def.kind == InteractableKind::AlarmPanel) {
-                SDL_SetRenderDrawColor(renderer_.get(), 215, 65, 125, 255);
-            } else {
-                SDL_SetRenderDrawColor(renderer_.get(), 65, 165, 235, 255);
-            }
-            SDL_RenderFillRect(renderer_.get(), &r);
-            SDL_SetRenderDrawColor(renderer_.get(), 235, 245, 255, 220);
-            SDL_RenderDrawRect(renderer_.get(), &r);
+            SDL_SetTextureAlphaMod(tex, 255);
+            SDL_SetTextureColorMod(tex, 255, 255, 255);
+            continue;
         }
+        SDL_SetTextureColorMod(tex, 255, 255, 255);
+        SDL_RenderCopy(renderer_.get(), tex, nullptr, &r);
 
         if (static_cast<int>(i) == nearbyIdx && stateManager_.state() != GameState::TacticalPause &&
             stateManager_.state() != GameState::UpgradePuzzle) {
@@ -1481,25 +1516,21 @@ void Game::renderInteractables(float camX, float camY) {
 
     for (size_t i = 0; i < upgradeStations_.size(); ++i) {
         const auto& st = upgradeStations_[i];
-        SDL_Rect r{
-            static_cast<int>(std::lround(static_cast<float>(st.def.tileX * ts) - camX)) + 8,
-            static_cast<int>(std::lround(static_cast<float>(st.def.tileY * ts) - camY)) + 8,
-            ts - 16,
-            ts - 16
-        };
+        const SDL_Rect r = worldToScreenRect(
+            static_cast<float>(st.def.tileX) * ts + 8.0f,
+            static_cast<float>(st.def.tileY) * ts + 8.0f,
+            ts - 16.0f, ts - 16.0f, camX, camY, zoom);
+        SDL_Texture* upgTex = assets_.texture("upgrade");
         if (st.unlocked) {
-            SDL_SetRenderDrawColor(renderer_.get(), 65, 165, 105, 180);
-            SDL_RenderFillRect(renderer_.get(), &r);
+            SDL_SetTextureColorMod(upgTex, 95, 225, 135);
+            SDL_SetTextureAlphaMod(upgTex, 175);
+            SDL_RenderCopy(renderer_.get(), upgTex, nullptr, &r);
+            SDL_SetTextureAlphaMod(upgTex, 255);
+            SDL_SetTextureColorMod(upgTex, 255, 255, 255);
             continue;
         }
-        if (SDL_Texture* upgTex = assets_.texture("upgrade")) {
-            SDL_RenderCopy(renderer_.get(), upgTex, nullptr, &r);
-        } else {
-            SDL_SetRenderDrawColor(renderer_.get(), 175, 95, 235, 255);
-            SDL_RenderFillRect(renderer_.get(), &r);
-            SDL_SetRenderDrawColor(renderer_.get(), 245, 225, 255, 240);
-            SDL_RenderDrawRect(renderer_.get(), &r);
-        }
+        SDL_SetTextureColorMod(upgTex, 255, 255, 255);
+        SDL_RenderCopy(renderer_.get(), upgTex, nullptr, &r);
 
         if (static_cast<int>(i) == nearbyUpgIdx && nearbyIdx < 0 &&
             stateManager_.state() != GameState::TacticalPause &&
@@ -1510,48 +1541,21 @@ void Game::renderInteractables(float camX, float camY) {
     }
 }
 
-void Game::renderPropsAndLamps(float camX, float camY) {
+void Game::renderPropsAndLamps(float camX, float camY, float zoom) {
     const float ts = static_cast<float>(tileMap_.tileSize());
 
-    // Warm circular radial lamp light pools (smooth falloff against cold shadows)
-    constexpr int kSegs = 20;
-    constexpr float kTwoPi = 6.28318530718f;
     for (const auto& lamp : lamps_) {
-        const float lx = (static_cast<float>(lamp.tileX) + 0.5f) * ts - camX;
-        const float ly = (static_cast<float>(lamp.tileY) + 0.5f) * ts - camY;
-        const float flick = lamp.flicker ? (0.85f + 0.15f * std::sin(animClock_ * 17.0f + lamp.tileX)) : 1.0f;
-        const float rad = lamp.radius * flick;
-
-        std::array<SDL_Vertex, kSegs * 3> verts{};
-        const SDL_FPoint centerPt{lx, ly};
-        const SDL_Color centerCol{255, 200, 100, 58};
-        const SDL_Color edgeCol{255, 165, 65, 0};
-
-        for (int i = 0; i < kSegs; ++i) {
-            const float a0 = (static_cast<float>(i) / static_cast<float>(kSegs)) * kTwoPi;
-            const float a1 = (static_cast<float>(i + 1) / static_cast<float>(kSegs)) * kTwoPi;
-            const size_t base = static_cast<size_t>(i) * 3;
-            verts[base + 0] = SDL_Vertex{centerPt, centerCol, {0.0f, 0.0f}};
-            verts[base + 1] = SDL_Vertex{SDL_FPoint{lx + std::cos(a0) * rad, ly + std::sin(a0) * rad}, edgeCol, {0.0f, 0.0f}};
-            verts[base + 2] = SDL_Vertex{SDL_FPoint{lx + std::cos(a1) * rad, ly + std::sin(a1) * rad}, edgeCol, {0.0f, 0.0f}};
-        }
-        SDL_RenderGeometry(renderer_.get(), nullptr, verts.data(), static_cast<int>(verts.size()), nullptr, 0);
-
-        if (SDL_Texture* lTex = assets_.texture("lamp")) {
-            SDL_Rect lr{static_cast<int>(lx) - 10, static_cast<int>(ly) - 10, 20, 20};
-            SDL_RenderCopy(renderer_.get(), lTex, nullptr, &lr);
-        }
+        const float lx = (static_cast<float>(lamp.tileX) + 0.5f) * ts;
+        const float ly = (static_cast<float>(lamp.tileY) + 0.5f) * ts;
+        SDL_Texture* lTex = assets_.texture("lamp");
+        const SDL_Rect lr = worldToScreenRect(lx - 11.0f, ly - 11.0f, 22.0f, 22.0f, camX, camY, zoom);
+        SDL_RenderCopy(renderer_.get(), lTex, nullptr, &lr);
     }
 
-    // Props with purpose
     for (const auto& prop : props_) {
         if (prop.destroyed) continue;
-        SDL_Rect pr{
-            static_cast<int>(std::lround(prop.rect.x - camX)),
-            static_cast<int>(std::lround(prop.rect.y - camY)),
-            static_cast<int>(std::lround(prop.rect.w)),
-            static_cast<int>(std::lround(prop.rect.h))
-        };
+        const SDL_Rect pr = worldToScreenRect(
+            prop.rect.x, prop.rect.y, prop.rect.w, prop.rect.h, camX, camY, zoom);
         const char* key = "crate";
         switch (prop.kind) {
             case PropKind::Crate:           key = "crate"; break;
@@ -1562,74 +1566,78 @@ void Game::renderPropsAndLamps(float camX, float camY) {
             case PropKind::Vehicle:         key = "vehicle"; break;
             case PropKind::Glass:           key = "glass"; break;
         }
-        if (SDL_Texture* tex = assets_.texture(key)) {
-            SDL_RenderCopy(renderer_.get(), tex, nullptr, &pr);
-        } else {
-            SDL_SetRenderDrawColor(renderer_.get(), 130, 95, 60, 255);
-            SDL_RenderFillRect(renderer_.get(), &pr);
-        }
+        SDL_Texture* tex = assets_.texture(key);
+        SDL_RenderCopy(renderer_.get(), tex, nullptr, &pr);
     }
 }
 
-void Game::renderHazards(float camX, float camY) {
+void Game::renderHazards(float camX, float camY, float zoom) {
     const float ts = static_cast<float>(tileMap_.tileSize());
     const NS_TileGrid grid = tileMap_.gridView();
+    SDL_Texture* camSprite = assets_.texture("alarm");
 
     for (const auto& cam : cameras_) {
         const float cx = (static_cast<float>(cam.def.tileX) + 0.5f) * ts;
         const float cy = (static_cast<float>(cam.def.tileY) + 0.5f) * ts;
 
-        SDL_Rect box{
-            static_cast<int>(std::lround(cx - camX)) - 8,
-            static_cast<int>(std::lround(cy - camY)) - 8,
-            16, 16
-        };
-        SDL_SetRenderDrawColor(renderer_.get(), cam.disabled ? 70 : 210, cam.disabled ? 80 : 120, 70, 255);
-        SDL_RenderFillRect(renderer_.get(), &box);
+        const SDL_Rect box = worldToScreenRect(cx - 10.0f, cy - 10.0f, 20.0f, 20.0f, camX, camY, zoom);
+        SDL_SetTextureColorMod(camSprite, cam.disabled ? 90 : 255, cam.disabled ? 95 : 185, cam.disabled ? 105 : 110);
+        const double angleDeg = static_cast<double>(cam.currentAngleRad) * (180.0 / 3.141592653589793);
+        SDL_RenderCopyEx(renderer_.get(), camSprite, nullptr, &box, angleDeg, nullptr, SDL_FLIP_NONE);
+        SDL_SetTextureColorMod(camSprite, 255, 255, 255);
 
         if (cam.disabled) continue;
 
-        constexpr int kRays = 20;
+        constexpr int kRays = 24;
         std::array<NS_PointF, kRays> pts{};
         const float halfFov = (cam.def.fovDeg * 0.5f) * (3.14159265f / 180.0f);
         ns_cast_vision_cone(&grid, cx, cy, cam.currentAngleRad, halfFov, cam.def.range, kRays, pts.data());
 
-        const SDL_Color fillCol{235, 110, 50, 55};
+        const SDL_Color originCol{235, 115, 50, 75};
+        const SDL_Color tipCol{235, 115, 50, 0};
         std::array<SDL_Vertex, (kRays - 1) * 3> verts{};
-        const SDL_FPoint originScreen{cx - camX, cy - camY};
+        const SDL_FPoint originScreen{(cx - camX) * zoom, (cy - camY) * zoom};
         for (int i = 0; i < kRays - 1; ++i) {
             const size_t base = static_cast<size_t>(i) * 3;
-            verts[base + 0] = SDL_Vertex{originScreen, fillCol, {0.0f, 0.0f}};
-            verts[base + 1] = SDL_Vertex{SDL_FPoint{pts[i].x - camX, pts[i].y - camY}, fillCol, {0.0f, 0.0f}};
-            verts[base + 2] = SDL_Vertex{SDL_FPoint{pts[i + 1].x - camX, pts[i + 1].y - camY}, fillCol, {0.0f, 0.0f}};
+            verts[base + 0] = SDL_Vertex{originScreen, originCol, {0.0f, 0.0f}};
+            verts[base + 1] = SDL_Vertex{SDL_FPoint{(pts[i].x - camX) * zoom, (pts[i].y - camY) * zoom}, tipCol, {0.0f, 0.0f}};
+            verts[base + 2] = SDL_Vertex{SDL_FPoint{(pts[i + 1].x - camX) * zoom, (pts[i + 1].y - camY) * zoom}, tipCol, {0.0f, 0.0f}};
         }
         SDL_RenderGeometry(renderer_.get(), nullptr, verts.data(), static_cast<int>(verts.size()), nullptr, 0);
     }
 
     for (const auto& l : lasers_) {
-        const int x = static_cast<int>(std::lround(static_cast<float>(l.def.tileX) * ts - camX));
-        const int y = static_cast<int>(std::lround(static_cast<float>(l.def.tileY) * ts - camY));
-        const int its = static_cast<int>(ts);
+        const float lx = static_cast<float>(l.def.tileX) * ts;
+        const float ly = static_cast<float>(l.def.tileY) * ts;
         if (l.disabled) {
-            SDL_SetRenderDrawColor(renderer_.get(), 60, 70, 75, 120);
-            SDL_Rect off{x + 4, y + its / 2 - 1, its - 8, 2};
-            SDL_RenderFillRect(renderer_.get(), &off);
-        } else if (l.active) {
-            SDL_SetRenderDrawColor(renderer_.get(), 255, 50, 70, 220);
-            SDL_Rect beam1{x + 2, y + its / 3, its - 4, 4};
-            SDL_Rect beam2{x + 2, y + (its * 2) / 3, its - 4, 4};
-            SDL_RenderFillRect(renderer_.get(), &beam1);
-            SDL_RenderFillRect(renderer_.get(), &beam2);
-        } else {
-            SDL_SetRenderDrawColor(renderer_.get(), 140, 45, 55, 110);
-            SDL_Rect dim{x + 2, y + its / 2 - 1, its - 4, 2};
-            SDL_RenderFillRect(renderer_.get(), &dim);
+            continue;
         }
+        const float x0 = (lx + 2.0f - camX) * zoom;
+        const float x1 = (lx + ts - 2.0f - camX) * zoom;
+        const float yMid = (ly + ts * 0.5f - camY) * zoom;
+        const float halfThick = (l.active ? 5.0f : 1.5f) * zoom;
+        const SDL_Color coreCol = l.active ? SDL_Color{255, 65, 85, 220} : SDL_Color{150, 45, 55, 85};
+        const SDL_Color edgeCol{coreCol.r, coreCol.g, coreCol.b, 0};
+        const std::array<SDL_Vertex, 12> bVerts{
+            SDL_Vertex{SDL_FPoint{x0, yMid - halfThick}, edgeCol, {0.0f, 0.0f}},
+            SDL_Vertex{SDL_FPoint{x1, yMid - halfThick}, edgeCol, {0.0f, 0.0f}},
+            SDL_Vertex{SDL_FPoint{x1, yMid}, coreCol, {0.0f, 0.0f}},
+            SDL_Vertex{SDL_FPoint{x0, yMid - halfThick}, edgeCol, {0.0f, 0.0f}},
+            SDL_Vertex{SDL_FPoint{x1, yMid}, coreCol, {0.0f, 0.0f}},
+            SDL_Vertex{SDL_FPoint{x0, yMid}, coreCol, {0.0f, 0.0f}},
+            SDL_Vertex{SDL_FPoint{x0, yMid}, coreCol, {0.0f, 0.0f}},
+            SDL_Vertex{SDL_FPoint{x1, yMid}, coreCol, {0.0f, 0.0f}},
+            SDL_Vertex{SDL_FPoint{x1, yMid + halfThick}, edgeCol, {0.0f, 0.0f}},
+            SDL_Vertex{SDL_FPoint{x0, yMid}, coreCol, {0.0f, 0.0f}},
+            SDL_Vertex{SDL_FPoint{x1, yMid + halfThick}, edgeCol, {0.0f, 0.0f}},
+            SDL_Vertex{SDL_FPoint{x0, yMid + halfThick}, edgeCol, {0.0f, 0.0f}}
+        };
+        SDL_RenderGeometry(renderer_.get(), nullptr, bVerts.data(), static_cast<int>(bVerts.size()), nullptr, 0);
     }
 }
 
-void Game::renderVisionCone(const Guard& guard, float camX, float camY) {
-    constexpr int kRayCount = 32;
+void Game::renderVisionCone(const Guard& guard, float camX, float camY, float zoom) {
+    constexpr int kRayCount = 36;
     std::array<NS_PointF, kRayCount> pts{};
     const NS_TileGrid grid = tileMap_.gridView();
     const Vec2 origin = guard.center();
@@ -1643,22 +1651,109 @@ void Game::renderVisionCone(const Guard& guard, float camX, float camY) {
                         pts.data());
 
     const SDL_Color col = colorForAlertState(guard.alertState());
-    const SDL_Color fillCol{col.r, col.g, col.b, 70};
+    const SDL_Color originCol{col.r, col.g, col.b, 85};
+    const SDL_Color tipCol{col.r, col.g, col.b, 0};
 
     std::array<SDL_Vertex, (kRayCount - 1) * 3> verts{};
-    const SDL_FPoint originScreen{origin.x - camX, origin.y - camY};
+    const SDL_FPoint originScreen{(origin.x - camX) * zoom, (origin.y - camY) * zoom};
 
     for (int i = 0; i < kRayCount - 1; ++i) {
         const size_t base = static_cast<size_t>(i) * 3;
-        verts[base + 0] = SDL_Vertex{originScreen, fillCol, {0.0f, 0.0f}};
-        verts[base + 1] = SDL_Vertex{SDL_FPoint{pts[i].x - camX, pts[i].y - camY}, fillCol, {0.0f, 0.0f}};
-        verts[base + 2] = SDL_Vertex{SDL_FPoint{pts[i + 1].x - camX, pts[i + 1].y - camY}, fillCol, {0.0f, 0.0f}};
+        verts[base + 0] = SDL_Vertex{originScreen, originCol, {0.0f, 0.0f}};
+        verts[base + 1] = SDL_Vertex{SDL_FPoint{(pts[i].x - camX) * zoom, (pts[i].y - camY) * zoom}, tipCol, {0.0f, 0.0f}};
+        verts[base + 2] = SDL_Vertex{SDL_FPoint{(pts[i + 1].x - camX) * zoom, (pts[i + 1].y - camY) * zoom}, tipCol, {0.0f, 0.0f}};
     }
 
     SDL_RenderGeometry(renderer_.get(), nullptr, verts.data(), static_cast<int>(verts.size()), nullptr, 0);
 }
 
-void Game::renderObjectiveArrow(float camX, float camY) {
+void Game::renderLightMap(float camX, float camY, float zoom) {
+    if (!lightMap_) return;
+
+    SDL_SetRenderTarget(renderer_.get(), lightMap_.get());
+    SDL_SetRenderDrawBlendMode(renderer_.get(), SDL_BLENDMODE_NONE);
+    SDL_SetRenderDrawColor(renderer_.get(), 82, 95, 130, 255);
+    SDL_RenderClear(renderer_.get());
+
+    SDL_Texture* softLight = assets_.texture("soft_light");
+    if (softLight != nullptr) {
+        SDL_SetTextureBlendMode(softLight, SDL_BLENDMODE_ADD);
+
+        // Player personal visibility halo
+        const float pcx = playerRect_.x + playerRect_.w * 0.5f;
+        const float pcy = playerRect_.y + playerRect_.h * 0.5f;
+        SDL_SetTextureColorMod(softLight, 115, 130, 165);
+        SDL_SetTextureAlphaMod(softLight, 200);
+        const SDL_Rect pr = worldToScreenRect(pcx - 160.0f, pcy - 160.0f, 320.0f, 320.0f, camX, camY, zoom);
+        SDL_RenderCopy(renderer_.get(), softLight, nullptr, &pr);
+
+        // Warm flickering lamps
+        const float ts = static_cast<float>(tileMap_.tileSize());
+        for (const auto& lamp : lamps_) {
+            const float lx = (static_cast<float>(lamp.tileX) + 0.5f) * ts;
+            const float ly = (static_cast<float>(lamp.tileY) + 0.5f) * ts;
+            const float flick = lamp.flicker ? (0.90f + 0.10f * std::sin(animClock_ * 17.0f + lamp.tileX)) : 1.0f;
+            const float rad = lamp.radius * 1.55f * flick;
+            SDL_SetTextureColorMod(softLight, 255, 195, 110);
+            SDL_SetTextureAlphaMod(softLight, 235);
+            const SDL_Rect lr = worldToScreenRect(lx - rad, ly - rad, rad * 2.0f, rad * 2.0f, camX, camY, zoom);
+            SDL_RenderCopy(renderer_.get(), softLight, nullptr, &lr);
+        }
+
+        // Extraction beacon
+        const float ex = (static_cast<float>(tileMap_.extractionTileX()) + 0.5f) * ts;
+        const float ey = (static_cast<float>(tileMap_.extractionTileY()) + 0.5f) * ts;
+        if (allObjectivesComplete()) {
+            SDL_SetTextureColorMod(softLight, 90, 245, 150);
+        } else {
+            SDL_SetTextureColorMod(softLight, 120, 140, 185);
+        }
+        SDL_SetTextureAlphaMod(softLight, 175);
+        const SDL_Rect er = worldToScreenRect(ex - 110.0f, ey - 110.0f, 220.0f, 220.0f, camX, camY, zoom);
+        SDL_RenderCopy(renderer_.get(), softLight, nullptr, &er);
+
+        // Dynamic muzzle flash light
+        const auto& pStats = combat_.player();
+        if (pStats.muzzleFlashTimer > 0.0f) {
+            const float mx = pcx + pStats.muzzleDir.x * 22.0f;
+            const float my = pcy + pStats.muzzleDir.y * 22.0f;
+            SDL_SetTextureColorMod(softLight, 255, 220, 125);
+            SDL_SetTextureAlphaMod(softLight, 255);
+            const SDL_Rect mr = worldToScreenRect(mx - 150.0f, my - 150.0f, 300.0f, 300.0f, camX, camY, zoom);
+            SDL_RenderCopy(renderer_.get(), softLight, nullptr, &mr);
+        }
+        SDL_SetTextureAlphaMod(softLight, 255);
+    }
+
+    // Additive raycasted guard flashlights on the lightmap
+    SDL_SetRenderDrawBlendMode(renderer_.get(), SDL_BLENDMODE_ADD);
+    const NS_TileGrid grid = tileMap_.gridView();
+    for (const auto& guard : guards_) {
+        constexpr int kRayCount = 36;
+        std::array<NS_PointF, kRayCount> pts{};
+        const Vec2 origin = guard.center();
+        ns_cast_vision_cone(&grid, origin.x, origin.y, guard.facingRad(),
+                            guard.halfFovRad(), guard.visionRange(), kRayCount, pts.data());
+        const SDL_Color col = colorForAlertState(guard.alertState());
+        const SDL_Color originCol{col.r, col.g, col.b, 175};
+        const SDL_Color tipCol{col.r, col.g, col.b, 0};
+        std::array<SDL_Vertex, (kRayCount - 1) * 3> verts{};
+        const SDL_FPoint originScreen{(origin.x - camX) * zoom, (origin.y - camY) * zoom};
+        for (int i = 0; i < kRayCount - 1; ++i) {
+            const size_t base = static_cast<size_t>(i) * 3;
+            verts[base + 0] = SDL_Vertex{originScreen, originCol, {0.0f, 0.0f}};
+            verts[base + 1] = SDL_Vertex{SDL_FPoint{(pts[i].x - camX) * zoom, (pts[i].y - camY) * zoom}, tipCol, {0.0f, 0.0f}};
+            verts[base + 2] = SDL_Vertex{SDL_FPoint{(pts[i + 1].x - camX) * zoom, (pts[i + 1].y - camY) * zoom}, tipCol, {0.0f, 0.0f}};
+        }
+        SDL_RenderGeometry(renderer_.get(), nullptr, verts.data(), static_cast<int>(verts.size()), nullptr, 0);
+    }
+
+    SDL_SetRenderTarget(renderer_.get(), nullptr);
+    SDL_SetRenderDrawBlendMode(renderer_.get(), SDL_BLENDMODE_BLEND);
+    SDL_RenderCopy(renderer_.get(), lightMap_.get(), nullptr, nullptr);
+}
+
+void Game::renderObjectiveArrow(float camX, float camY, float zoom) {
     const Vec2 pc{playerRect_.x + playerRect_.w * 0.5f, playerRect_.y + playerRect_.h * 0.5f};
     const Vec2 target = nearestObjectiveTarget(pc);
     const float dx = target.x - pc.x;
@@ -1669,16 +1764,17 @@ void Game::renderObjectiveArrow(float camX, float camY) {
     }
     const float ux = dx / len;
     const float uy = dy / len;
-    const float ax = pc.x - camX + ux * 36.0f;
-    const float ay = pc.y - camY + uy * 36.0f;
+    const float ax = (pc.x - camX) * zoom + ux * 42.0f;
+    const float ay = (pc.y - camY) * zoom + uy * 42.0f;
 
-    SDL_Color col = allObjectivesComplete() ? SDL_Color{110, 255, 165, 230}
-                                            : SDL_Color{255, 220, 95, 230};
-    SDL_SetRenderDrawColor(renderer_.get(), col.r, col.g, col.b, col.a);
-    SDL_Rect dot{static_cast<int>(std::lround(ax)) - 3, static_cast<int>(std::lround(ay)) - 3, 6, 6};
-    SDL_RenderFillRect(renderer_.get(), &dot);
-    SDL_RenderDrawLineF(renderer_.get(), ax, ay, ax - ux * 10.0f - uy * 5.0f, ay - uy * 10.0f + ux * 5.0f);
-    SDL_RenderDrawLineF(renderer_.get(), ax, ay, ax - ux * 10.0f + uy * 5.0f, ay - uy * 10.0f - ux * 5.0f);
+    const SDL_Color col = allObjectivesComplete() ? SDL_Color{110, 255, 165, 235}
+                                                  : SDL_Color{255, 220, 95, 235};
+    const std::array<SDL_Vertex, 3> tri{
+        SDL_Vertex{SDL_FPoint{ax + ux * 8.0f, ay + uy * 8.0f}, col, {0.0f, 0.0f}},
+        SDL_Vertex{SDL_FPoint{ax - ux * 6.0f - uy * 6.0f, ay - uy * 6.0f + ux * 6.0f}, col, {0.0f, 0.0f}},
+        SDL_Vertex{SDL_FPoint{ax - ux * 6.0f + uy * 6.0f, ay - uy * 6.0f - ux * 6.0f}, col, {0.0f, 0.0f}}
+    };
+    SDL_RenderGeometry(renderer_.get(), nullptr, tri.data(), 3, nullptr, 0);
 }
 
 void Game::renderMinimap() {
@@ -1841,13 +1937,13 @@ void Game::renderDeathOverlay() {
                          SDL_Color{90, 225, 145, 255});
 }
 
-void Game::renderDebugOverlay(float camX, float camY) {
+void Game::renderDebugOverlay(float camX, float camY, float zoom) {
     if (playerSoundRadius_ > 0.0f) {
         SDL_SetRenderDrawColor(renderer_.get(), 100, 230, 255, 180);
         drawCircleOutline(renderer_.get(),
-                          playerRect_.x + playerRect_.w * 0.5f - camX,
-                          playerRect_.y + playerRect_.h * 0.5f - camY,
-                          playerSoundRadius_,
+                          (playerRect_.x + playerRect_.w * 0.5f - camX) * zoom,
+                          (playerRect_.y + playerRect_.h * 0.5f - camY) * zoom,
+                          playerSoundRadius_ * zoom,
                           36);
     }
 
@@ -1860,13 +1956,13 @@ void Game::renderDebugOverlay(float camX, float camY) {
         Vec2 prev = guard.center();
         for (const Vec2& wp : path) {
             SDL_RenderDrawLineF(renderer_.get(),
-                                prev.x - camX,
-                                prev.y - camY,
-                                wp.x - camX,
-                                wp.y - camY);
+                                (prev.x - camX) * zoom,
+                                (prev.y - camY) * zoom,
+                                (wp.x - camX) * zoom,
+                                (wp.y - camY) * zoom);
             SDL_Rect dot{
-                static_cast<int>(std::lround(wp.x - camX)) - 3,
-                static_cast<int>(std::lround(wp.y - camY)) - 3,
+                static_cast<int>(std::lround((wp.x - camX) * zoom)) - 3,
+                static_cast<int>(std::lround((wp.y - camY) * zoom)) - 3,
                 6,
                 6
             };

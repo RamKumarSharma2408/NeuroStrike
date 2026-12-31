@@ -118,27 +118,32 @@ public:
         }
     }
 
-    void renderWorld(SDL_Renderer* renderer, float camX, float camY) const {
+    void renderWorld(SDL_Renderer* renderer, float camX, float camY, float zoom = 1.0f) const {
         for (const auto& fp : footprints_) {
-            const Uint8 a = static_cast<Uint8>(std::clamp(fp.life / 3.5f, 0.0f, 1.0f) * 75.0f);
+            const Uint8 a = static_cast<Uint8>(std::clamp(fp.life / 3.5f, 0.0f, 1.0f) * 85.0f);
             SDL_SetRenderDrawColor(renderer, 18, 22, 30, a);
-            SDL_Rect r{static_cast<int>(std::lround(fp.x - camX)) - 2,
-                       static_cast<int>(std::lround(fp.y - camY)) - 2, 4, 4};
+            const int sz = std::max(2, static_cast<int>(std::lround(4.0f * zoom)));
+            SDL_Rect r{static_cast<int>(std::lround((fp.x - camX) * zoom)) - sz / 2,
+                       static_cast<int>(std::lround((fp.y - camY) * zoom)) - sz / 2, sz, sz};
             SDL_RenderFillRect(renderer, &r);
         }
 
         for (const auto& c : casings_) {
             const Uint8 a = static_cast<Uint8>(std::clamp(c.life / 2.0f, 0.0f, 1.0f) * 220.0f);
             SDL_SetRenderDrawColor(renderer, 225, 190, 75, a);
-            SDL_Rect r{static_cast<int>(std::lround(c.x - camX)),
-                       static_cast<int>(std::lround(c.y - camY)), 3, 2};
+            const int w = std::max(2, static_cast<int>(std::lround(3.0f * zoom)));
+            const int h = std::max(2, static_cast<int>(std::lround(2.0f * zoom)));
+            SDL_Rect r{static_cast<int>(std::lround((c.x - camX) * zoom)),
+                       static_cast<int>(std::lround((c.y - camY) * zoom)), w, h};
             SDL_RenderFillRect(renderer, &r);
         }
 
         for (const auto& cr : critters_) {
             SDL_SetRenderDrawColor(renderer, 75, 65, 60, 190);
-            SDL_Rect r{static_cast<int>(std::lround(cr.x - camX)),
-                       static_cast<int>(std::lround(cr.y - camY)), 5, 3};
+            const int w = std::max(3, static_cast<int>(std::lround(5.0f * zoom)));
+            const int h = std::max(2, static_cast<int>(std::lround(3.0f * zoom)));
+            SDL_Rect r{static_cast<int>(std::lround((cr.x - camX) * zoom)),
+                       static_cast<int>(std::lround((cr.y - camY) * zoom)), w, h};
             SDL_RenderFillRect(renderer, &r);
         }
     }

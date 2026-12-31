@@ -59,18 +59,25 @@ public:
             particles_.end());
     }
 
-    void render(SDL_Renderer* renderer, float camX, float camY) const {
+    void render(SDL_Renderer* renderer, float camX, float camY, float zoom = 1.0f, SDL_Texture* softTex = nullptr) const {
         for (const auto& p : particles_) {
             const float alphaRatio = std::clamp(p.life / std::max(0.001f, p.maxLife), 0.0f, 1.0f);
             const Uint8 a = static_cast<Uint8>(static_cast<float>(p.color.a) * alphaRatio);
-            SDL_SetRenderDrawColor(renderer, p.color.r, p.color.g, p.color.b, a);
+            const int sz = std::max(2, static_cast<int>(std::lround(static_cast<float>(p.size) * zoom * 1.6f)));
             SDL_Rect r{
-                static_cast<int>(std::lround(p.x - camX)) - p.size / 2,
-                static_cast<int>(std::lround(p.y - camY)) - p.size / 2,
-                p.size,
-                p.size
+                static_cast<int>(std::lround((p.x - camX) * zoom)) - sz / 2,
+                static_cast<int>(std::lround((p.y - camY) * zoom)) - sz / 2,
+                sz,
+                sz
             };
-            SDL_RenderFillRect(renderer, &r);
+            if (softTex != nullptr) {
+                SDL_SetTextureColorMod(softTex, p.color.r, p.color.g, p.color.b);
+                SDL_SetTextureAlphaMod(softTex, a);
+                SDL_RenderCopy(renderer, softTex, nullptr, &r);
+            } else {
+                SDL_SetRenderDrawColor(renderer, p.color.r, p.color.g, p.color.b, a);
+                SDL_RenderFillRect(renderer, &r);
+            }
         }
     }
 
