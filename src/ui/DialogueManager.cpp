@@ -78,6 +78,13 @@ void DialogueManager::trigger(const std::string& character, const std::string& e
     }
 }
 
+void DialogueManager::showCustom(const std::string& character, const std::string& text, float duration) {
+    activeCharacter_ = character;
+    activeText_ = text;
+    visibleChars_ = 0.0f;
+    activeTimer_ = duration;
+}
+
 void DialogueManager::update(float dt) {
     if (activeTimer_ <= 0.0f || dt <= 0.0f) return;
     visibleChars_ = std::min(static_cast<float>(activeText_.size()), visibleChars_ + 60.0f * dt);

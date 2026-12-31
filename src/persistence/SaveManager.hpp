@@ -21,6 +21,7 @@ struct SaveData {
     std::unordered_set<std::string> unlockedUpgrades;
     std::unordered_set<std::string> usedQuestionIds;
     std::unordered_set<std::string> achievements;
+    std::unordered_set<std::string> foundSecrets;
 };
 
 /**

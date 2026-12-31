@@ -5,6 +5,7 @@
 #include "core/AssetManager.hpp"
 #include "core/Atmosphere.hpp"
 #include "core/Camera.hpp"
+#include "core/EasterEggs.hpp"
 #include "core/GameStateManager.hpp"
 #include "core/ParticleSystem.hpp"
 #include "core/SdlDeleters.hpp"
@@ -103,6 +104,8 @@ private:
     void update(float dt);
     void render();
     void renderFrame();
+    void loadSpecialLevel(const std::string& path, int specialId);
+    void renderVivaQuizOverlay();
     void toggleFullscreen();
     char computeRank() const;
     void switchSaveSlot(int slot);
@@ -134,6 +137,15 @@ private:
     int levelDetections_ = 0;
     float animClock_ = 0.0f;
     float victoryClock_ = 0.0f;
+    float splashClock_ = 0.0f;
+    float creditsScrollY_ = 0.0f;
+    float menuToastTimer_ = 0.0f;
+    std::string menuToast_;
+    bool neonVision_ = false;
+    int bonusMaxAmmo_ = 0;
+    int specialLevelMode_ = 0;  // 0=normal, 6=Viva Boss, 7=Dev Room
+    int activeVivaQuestion_ = -1;
+    EasterEggTracker easterEggs_;
     float hitStopTimer_ = 0.0f;
     float introFlyTimer_ = 0.0f;
     int lastEarnedStars_ = 3;

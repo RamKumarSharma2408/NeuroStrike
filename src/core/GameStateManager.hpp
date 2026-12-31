@@ -10,7 +10,9 @@ enum class GameState {
 };
 
 enum class ScreenMode {
+    Splash,
     MainMenu,
+    Credits,
     Briefing,
     Playing,
     Paused,

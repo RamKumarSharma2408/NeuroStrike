@@ -291,13 +291,16 @@ bool Game::init(const std::string& /*levelPath*/, std::string& outError) {
     assets_.setSfxVolume(saveData_.sfxVolume);
     assets_.setMusicVolume(saveData_.musicVolume);
 
-    stateManager_.setScreen(ScreenMode::MainMenu);
+    stateManager_.setScreen(ScreenMode::Splash);
+    splashClock_ = 0.0f;
     menuSelection_ = 0;
     running_ = true;
     return true;
 }
 
 bool Game::loadLevel(int levelNum, std::string& outError) {
+    specialLevelMode_ = 0;
+    activeVivaQuestion_ = -1;
     currentLevel_ = std::clamp(levelNum, 1, maxLevels_);
     const std::string sub = "levels/level" + std::to_string(currentLevel_) + ".json";
     const std::string resolved = resolveDataPath("data/" + sub, sub);
@@ -309,6 +312,17 @@ bool Game::loadLevel(int levelNum, std::string& outError) {
         stateManager_.setScreen(ScreenMode::Briefing);
     }
     return true;
+}
+
+void Game::loadSpecialLevel(const std::string& subPath, int specialId) {
+    std::string err;
+    const std::string resolved = resolveDataPath("data/" + subPath, subPath);
+    if (tileMap_.loadFromFile(resolved, err)) {
+        specialLevelMode_ = specialId;
+        activeVivaQuestion_ = -1;
+        resetLevel();
+        stateManager_.setScreen(ScreenMode::Playing);
+    }
 }
 
 void Game::resetLevel() {
@@ -337,7 +351,10 @@ void Game::resetLevel() {
         Guard guard;
         guard.init(scaled, tileMap_.tileSize(), diffGuardHp);
         if (spawn.archetype == GuardArchetype::Boss) {
-            guard.setIdentity("KAELEN", "COMMAND");
+            guard.setIdentity(specialLevelMode_ == 6 ? "VIVA EXAMINER" : "KAELEN", "COMMAND");
+        } else if (gIdx == 0 && specialLevelMode_ == 0 && currentLevel_ >= 1 && currentLevel_ <= 4) {
+            const char* teamGuards[4] = {"Officer Ram", "Guard Nidhish", "Guard Nishant", "Officer Praveen"};
+            guard.setIdentity(teamGuards[currentLevel_ - 1], "COFFEE");
         } else {
             guard.setIdentity(guardNames[gIdx % 4], guardHabits[gIdx % 4]);
         }
@@ -687,6 +704,22 @@ bool Game::captureScreenshots(const std::string& outDir, std::string& outError) 
         return false;
     }
 
+    stateManager_.setScreen(ScreenMode::Splash);
+    splashClock_ = 2.0f;
+    renderFrame();
+    if (!saveCurrentRenderBmp(outDir + "/splash.bmp")) {
+        outError = "Failed to save splash.bmp";
+        return false;
+    }
+
+    stateManager_.setScreen(ScreenMode::Credits);
+    creditsScrollY_ = 280.0f;
+    renderFrame();
+    if (!saveCurrentRenderBmp(outDir + "/credits.bmp")) {
+        outError = "Failed to save credits.bmp";
+        return false;
+    }
+
     stateManager_.setScreen(ScreenMode::MainMenu);
     renderFrame();
     if (!saveCurrentRenderBmp(outDir + "/menu.bmp")) {
@@ -806,6 +839,39 @@ void Game::handleEvents() {
             continue;
         }
 
+        if (activeVivaQuestion_ >= 0 && event.type == SDL_KEYDOWN && event.key.repeat == 0) {
+            const SDL_Keycode sym = event.key.keysym.sym;
+            if (sym == SDLK_ESCAPE) {
+                activeVivaQuestion_ = -1;
+                continue;
+            }
+            int chosen = -1;
+            if (sym == SDLK_1) chosen = 0;
+            else if (sym == SDLK_2) chosen = 1;
+            else if (sym == SDLK_3) chosen = 2;
+            if (chosen >= 0) {
+                const auto& qs = vivaQuestions();
+                const auto& q = qs[static_cast<size_t>(activeVivaQuestion_)];
+                if (chosen == q.correctIndex) {
+                    if (activeInteractableIndex_ >= 0) {
+                        interactables_[static_cast<size_t>(activeInteractableIndex_)].solved = true;
+                    }
+                    assets_.playSfx("puzzle_win");
+                    dialogue_.showCustom("cipher", "CORRECT! AIML VIVA NODE CLEARED!", 3.0f);
+                    activeVivaQuestion_ = -1;
+                    activeInteractableIndex_ = -1;
+                    if (allObjectivesComplete()) {
+                        for (auto& g : guards_) g.setShielded(false);
+                        dialogue_.showCustom("vex", "VIVA BOSS SHIELD DOWN! FINISH THE VIVA!", 4.0f);
+                    }
+                } else {
+                    assets_.playSfx("ui_error");
+                    dialogue_.showCustom("guard", "NOT QUITE! CHECK YOUR NOTES AND TRY AGAIN!", 3.0f);
+                }
+                continue;
+            }
+        }
+
         if (stateManager_.state() == GameState::TacticalPause ||
             stateManager_.state() == GameState::UpgradePuzzle) {
             if (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE) {
@@ -876,7 +942,26 @@ void Game::handleEvents() {
 
 void Game::handleMenuEvent(const SDL_Event& event) {
     const ScreenMode screen = stateManager_.screen();
-    const int itemCount = (screen == ScreenMode::MainMenu) ? 5
+    if (screen == ScreenMode::Splash) {
+        if ((event.type == SDL_KEYDOWN && event.key.repeat == 0) ||
+            event.type == SDL_MOUSEBUTTONDOWN) {
+            stateManager_.setScreen(ScreenMode::MainMenu);
+            assets_.playSfx("ui_confirm");
+        }
+        return;
+    }
+    if (screen == ScreenMode::Credits) {
+        if ((event.type == SDL_KEYDOWN && event.key.repeat == 0 &&
+             (event.key.keysym.sym == SDLK_ESCAPE || event.key.keysym.sym == SDLK_RETURN ||
+              event.key.keysym.sym == SDLK_SPACE)) ||
+            event.type == SDL_MOUSEBUTTONDOWN) {
+            stateManager_.setScreen(ScreenMode::MainMenu);
+            assets_.playSfx("ui_click");
+        }
+        return;
+    }
+
+    const int itemCount = (screen == ScreenMode::MainMenu) ? 6
                           : (screen == ScreenMode::Paused) ? 7
                                                            : 1;
 
@@ -950,6 +1035,54 @@ void Game::handleMenuEvent(const SDL_Event& event) {
             activateMenuSelection();
         } else if (sym == SDLK_ESCAPE && screen == ScreenMode::Paused) {
             stateManager_.setScreen(ScreenMode::Playing);
+        } else if (screen == ScreenMode::MainMenu) {
+            const SDL_Scancode sc = event.key.keysym.scancode;
+            if (sc >= SDL_SCANCODE_A && sc <= SDL_SCANCODE_Z) {
+                const char ch = static_cast<char>('A' + (sc - SDL_SCANCODE_A));
+                if (ch == 'D' && EasterEggTracker::isDevRoomUnlocked(saveData_)) {
+                    EasterEggTracker::discover("dev_room_visited", saveData_);
+                    SaveManager::save(savePath_, saveData_);
+                    assets_.playSfx("puzzle_win");
+                    loadSpecialLevel("levels/level7_devroom.json", 7);
+                    return;
+                }
+                const std::string code = easterEggs_.feedMenuChar(ch);
+                if (code == "RAM") {
+                    EasterEggTracker::discover("code_ram", saveData_);
+                    saveData_.coins += 50;
+                    menuToast_ = "CODE RAM: +50 COINS & TACTICAL BOOST!";
+                    menuToastTimer_ = 4.0f;
+                    assets_.playSfx("puzzle_win");
+                } else if (code == "NIDHISH") {
+                    EasterEggTracker::discover("code_nidhish", saveData_);
+                    neonVision_ = !neonVision_;
+                    menuToast_ = neonVision_ ? "CODE NIDHISH: NEON NIGHT VISION ON!" : "CODE NIDHISH: NEON VISION OFF!";
+                    menuToastTimer_ = 4.0f;
+                    assets_.playSfx("puzzle_win");
+                } else if (code == "NISHANT") {
+                    EasterEggTracker::discover("code_nishant", saveData_);
+                    saveData_.unlockedKnives.insert(1);
+                    saveData_.equippedKnife = 1;
+                    menuToast_ = "CODE NISHANT: PLASMA KNIFE UNLOCKED!";
+                    menuToastTimer_ = 4.0f;
+                    assets_.playSfx("puzzle_win");
+                } else if (code == "PRAVEEN") {
+                    EasterEggTracker::discover("code_praveen", saveData_);
+                    bonusMaxAmmo_ += 20;
+                    menuToast_ = "CODE PRAVEEN: +20 MAX AMMO OVERCHARGE!";
+                    menuToastTimer_ = 4.0f;
+                    assets_.playSfx("puzzle_win");
+                } else if (code == "NIET") {
+                    EasterEggTracker::discover("code_niet", saveData_);
+                    SaveManager::save(savePath_, saveData_);
+                    assets_.playSfx("puzzle_win");
+                    loadSpecialLevel("levels/level6_viva.json", 6);
+                    return;
+                }
+                if (!code.empty()) {
+                    SaveManager::save(savePath_, saveData_);
+                }
+            }
         }
     }
 }
@@ -966,6 +1099,9 @@ void Game::activateMenuSelection() {
         } else if (menuSelection_ == 3) {
             saveData_.difficulty = (saveData_.difficulty + 1) % 3;
         } else if (menuSelection_ == 4) {
+            creditsScrollY_ = 0.0f;
+            stateManager_.setScreen(ScreenMode::Credits);
+        } else if (menuSelection_ == 5) {
             running_ = false;
         }
     } else if (screen == ScreenMode::Paused) {
@@ -1185,6 +1321,12 @@ Vec2 Game::nearestObjectiveTarget(Vec2 from) const {
 void Game::tryInteract() {
     const int idx = findNearbyInteractable();
     if (idx >= 0) {
+        if (specialLevelMode_ == 6) {
+            activeInteractableIndex_ = idx;
+            activeVivaQuestion_ = idx % static_cast<int>(vivaQuestions().size());
+            assets_.playSfx("ui_click");
+            return;
+        }
         auto& item = interactables_[static_cast<size_t>(idx)];
         if (!item.puzzle) {
             item.puzzle = puzzleFactory_.create(item.def.puzzleType);
@@ -1209,12 +1351,35 @@ void Game::tryInteract() {
 }
 
 void Game::update(float dt) {
+    if (stateManager_.screen() == ScreenMode::Splash) {
+        splashClock_ += dt;
+        if (splashClock_ >= 4.8f) {
+            stateManager_.setScreen(ScreenMode::MainMenu);
+        }
+        return;
+    }
+    if (stateManager_.screen() == ScreenMode::Credits) {
+        creditsScrollY_ += dt * 42.0f;
+        if (creditsScrollY_ > 1100.0f) {
+            creditsScrollY_ = 0.0f;
+        }
+        return;
+    }
+    if (stateManager_.screen() == ScreenMode::MainMenu) {
+        menuToastTimer_ = std::max(0.0f, menuToastTimer_ - dt);
+        if (menuToastTimer_ <= 0.0f) menuToast_.clear();
+        return;
+    }
     if (stateManager_.screen() == ScreenMode::LevelComplete ||
         stateManager_.screen() == ScreenMode::CampaignComplete) {
         victoryClock_ += dt;
         return;
     }
     if (stateManager_.screen() != ScreenMode::Playing || stateManager_.isPlayerDead()) {
+        return;
+    }
+    if (activeVivaQuestion_ >= 0) {
+        dialogue_.update(dt);
         return;
     }
     if (hitStopTimer_ > 0.0f) {
@@ -1645,6 +1810,54 @@ void Game::update(float dt) {
         return;
     }
 
+    // Secret spots (Hidden Rooms, NIET Signboard, AIML Lab, Canteen, Posters)
+    for (const auto& spot : tileMap_.secretSpotDefs()) {
+        const float sx = (static_cast<float>(spot.tileX) + 0.5f) * ts;
+        const float sy = (static_cast<float>(spot.tileY) + 0.5f) * ts;
+        const float dx = playerCenter.x - sx;
+        const float dy = playerCenter.y - sy;
+        if (dx * dx + dy * dy <= (ts * 0.95f) * (ts * 0.95f)) {
+            if (EasterEggTracker::discover(spot.secretId, saveData_)) {
+                assets_.playSfx("puzzle_win");
+                SaveManager::save(savePath_, saveData_);
+                particles_.spawnBurst(sx, sy, 16, 130.0f, 0.45f, 4, SDL_Color{255, 225, 95, 255});
+                dialogue_.showCustom(spot.speaker, spot.message, 5.0f);
+                if (spot.isHeal) {
+                    combat_.healPlayer(25);
+                }
+            }
+        }
+    }
+
+    // Team-named guard proximity banter
+    for (const auto& g : guards_) {
+        const Vec2 gc = g.center();
+        const float dx = playerCenter.x - gc.x;
+        const float dy = playerCenter.y - gc.y;
+        if (dx * dx + dy * dy <= 115.0f * 115.0f) {
+            std::string bId;
+            std::string bMsg;
+            if (g.guardName() == "Officer Ram") {
+                bId = "banter_ram";
+                bMsg = "OFFICER RAM: DID YOU PUSH TO V2 BEFORE THE DEMO?";
+            } else if (g.guardName() == "Guard Nidhish") {
+                bId = "banter_nidhish";
+                bMsg = "GUARD NIDHISH: MY FLASHLIGHT CONE IS CLIPPING CLEANLY!";
+            } else if (g.guardName() == "Guard Nishant") {
+                bId = "banter_nishant";
+                bMsg = "GUARD NISHANT: MY A* PATH SAYS COFFEE IS 3 TILES AWAY.";
+            } else if (g.guardName() == "Officer Praveen") {
+                bId = "banter_praveen";
+                bMsg = "OFFICER PRAVEEN: 75% ATTENDANCE? BETTER SPRINT TO LECTURE!";
+            }
+            if (!bId.empty() && EasterEggTracker::discover(bId, saveData_)) {
+                SaveManager::save(savePath_, saveData_);
+                assets_.playSfx("radio_blip");
+                dialogue_.showCustom("guard", bMsg, 4.5f);
+            }
+        }
+    }
+
     // Check extraction when all objectives are complete
     if (allObjectivesComplete()) {
         const float ex = (static_cast<float>(tileMap_.extractionTileX()) + 0.5f) * ts;
@@ -1652,6 +1865,21 @@ void Game::update(float dt) {
         const float edx = playerCenter.x - ex;
         const float edy = playerCenter.y - ey;
         if (edx * edx + edy * edy <= (ts * 0.65f) * (ts * 0.65f)) {
+            if (specialLevelMode_ == 6) {
+                EasterEggTracker::discover("viva_boss_clear", saveData_);
+                saveData_.coins += 100;
+                SaveManager::save(savePath_, saveData_);
+                lastEarnedStars_ = 3;
+                victoryClock_ = 0.0f;
+                stateManager_.setScreen(ScreenMode::CampaignComplete);
+                return;
+            }
+            if (specialLevelMode_ == 7) {
+                SaveManager::save(savePath_, saveData_);
+                stateManager_.setScreen(ScreenMode::MainMenu);
+                menuSelection_ = 0;
+                return;
+            }
             if (levelDetections_ == 0) {
                 saveData_.achievements.insert("GHOST_OPERATIVE");
             }
@@ -1699,13 +1927,25 @@ void Game::render() {
 }
 
 void Game::renderFrame() {
+    if (stateManager_.screen() == ScreenMode::Splash) {
+        MenuRenderer::renderSplash(renderer_.get(), camera_.viewWidth(), camera_.viewHeight(), splashClock_);
+        return;
+    }
+    if (stateManager_.screen() == ScreenMode::Credits) {
+        MenuRenderer::renderCredits(renderer_.get(), camera_.viewWidth(), camera_.viewHeight(),
+                                    creditsScrollY_, EasterEggTracker::foundCount(saveData_),
+                                    EasterEggTracker::totalSecrets());
+        return;
+    }
     if (stateManager_.screen() == ScreenMode::MainMenu) {
         int totalStars = 0;
         for (int s : saveData_.levelStars) totalStars += s;
         MenuRenderer::renderMainMenu(
             renderer_.get(), camera_.viewWidth(), camera_.viewHeight(), menuSelection_, hasSaveFile_,
             saveSlot_, saveData_.difficulty, saveData_.coins, saveData_.equippedSkin,
-            saveData_.equippedKnife, totalStars);
+            saveData_.equippedKnife, totalStars, EasterEggTracker::foundCount(saveData_),
+            EasterEggTracker::totalSecrets(), EasterEggTracker::isDevRoomUnlocked(saveData_),
+            menuToast_);
         return;
     }
     if (stateManager_.screen() == ScreenMode::Briefing) {
@@ -1934,6 +2174,21 @@ void Game::renderFrame() {
         }
     }
 
+    // Secret spots (subtle golden/cyan sparkle for undiscovered secrets)
+    if (softLightTex != nullptr) {
+        for (const auto& spot : tileMap_.secretSpotDefs()) {
+            const bool found = (saveData_.foundSecrets.count(spot.secretId) > 0);
+            const float sx = (static_cast<float>(spot.tileX) + 0.5f) * static_cast<float>(ts);
+            const float sy = (static_cast<float>(spot.tileY) + 0.5f) * static_cast<float>(ts);
+            const float pulse = 12.0f + 3.0f * std::sin(animClock_ * 4.0f + sx * 0.02f);
+            SDL_SetTextureColorMod(softLightTex, found ? 110 : 255, found ? 235 : 215, found ? 175 : 85);
+            SDL_SetTextureAlphaMod(softLightTex, found ? 110 : 210);
+            const SDL_Rect sr = worldToScreenRect(sx - pulse, sy - pulse, pulse * 2.0f, pulse * 2.0f, camX, camY, zoom);
+            SDL_RenderCopy(renderer_.get(), softLightTex, nullptr, &sr);
+        }
+        SDL_SetTextureAlphaMod(softLightTex, 255);
+    }
+
     // Click-to-move A* path marker
     if (hasClickTarget_ && !clickPath_.empty() && softLightTex != nullptr) {
         SDL_SetTextureColorMod(softLightTex, 100, 235, 255);
@@ -1949,6 +2204,23 @@ void Game::renderFrame() {
     }
 
     // LAYER 5: Characters (Y-sorted) & Projectiles
+    if (specialLevelMode_ == 7) {
+        struct DevNpc { const char* name; const char* tex; int tx; int ty; };
+        const DevNpc devs[4] = {
+            {"RAM", "hitman_stand", 5, 4},
+            {"NIDHISH", "soldier_stand", 9, 4},
+            {"NISHANT", "survivor_gun", 5, 10},
+            {"PRAVEEN", "manblue_gun", 9, 10}
+        };
+        for (const auto& d : devs) {
+            const float dx = (static_cast<float>(d.tx) + 0.5f) * static_cast<float>(ts);
+            const float dy = (static_cast<float>(d.ty) + 0.5f) * static_cast<float>(ts);
+            drawSoftShadow(renderer_.get(), shadowTex, dx - 16.0f, dy - 16.0f, 32.0f, 32.0f, camX, camY, zoom, 155);
+            const SDL_Rect dr = worldToScreenRect(dx - 22.0f, dy - 22.0f, 44.0f, 44.0f, camX, camY, zoom);
+            SDL_RenderCopy(renderer_.get(), assets_.texture(d.tex), nullptr, &dr);
+            BitmapFont::drawText(renderer_.get(), d.name, dr.x + 2, dr.y - 14, 1, SDL_Color{120, 255, 190, 255});
+        }
+    }
     struct CharDrawItem {
         float sortY = 0.0f;
         int guardIndex = -1;
@@ -2215,6 +2487,8 @@ void Game::renderFrame() {
                 *upgradeStations_[static_cast<size_t>(activeUpgradeIndex_)].puzzle,
                 camera_.viewWidth(),
                 camera_.viewHeight());
+        } else if (activeVivaQuestion_ >= 0) {
+            renderVivaQuizOverlay();
         }
     } else if (stateManager_.screen() == ScreenMode::Paused) {
         MenuRenderer::renderPauseMenu(
@@ -2449,7 +2723,11 @@ void Game::renderLightMap(float camX, float camY, float zoom) {
 
     SDL_SetRenderTarget(renderer_.get(), lightMap_.get());
     SDL_SetRenderDrawBlendMode(renderer_.get(), SDL_BLENDMODE_NONE);
-    SDL_SetRenderDrawColor(renderer_.get(), 64, 76, 110, 255);
+    if (neonVision_) {
+        SDL_SetRenderDrawColor(renderer_.get(), 140, 210, 230, 255);
+    } else {
+        SDL_SetRenderDrawColor(renderer_.get(), 64, 76, 110, 255);
+    }
     SDL_RenderClear(renderer_.get());
 
     SDL_Texture* softLight = assets_.texture("soft_light");
@@ -2648,6 +2926,8 @@ void Game::renderHud() {
                                 : (p.weapon == WeaponType::Rifle)        ? "2:RIFLE"
                                                                          : "3:SHOTGUN";
     const std::string statusLine = wpnName + "  |  COINS:" + std::to_string(saveData_.coins) +
+                                   "  |  SECRETS:" + std::to_string(EasterEggTracker::foundCount(saveData_)) +
+                                   "/" + std::to_string(EasterEggTracker::totalSecrets()) +
                                    (playerInShadow_ ? "  [HIDDEN]" : "");
     BitmapFont::drawText(renderer_.get(), statusLine, 16, 82, 1,
                          playerInShadow_ ? SDL_Color{130, 235, 185, 255}
@@ -2691,6 +2971,36 @@ void Game::renderHud() {
         BitmapFont::drawText(renderer_.get(), tut, tutBg.x + 12, tutBg.y + 7, 1,
                              SDL_Color{200, 225, 240, 255});
     }
+}
+
+void Game::renderVivaQuizOverlay() {
+    if (activeVivaQuestion_ < 0 || activeVivaQuestion_ >= static_cast<int>(vivaQuestions().size())) {
+        return;
+    }
+    const auto& q = vivaQuestions()[static_cast<size_t>(activeVivaQuestion_)];
+    const int w = camera_.viewWidth();
+    const int h = camera_.viewHeight();
+    SDL_Rect dim{0, 0, w, h};
+    SDL_SetRenderDrawColor(renderer_.get(), 8, 12, 20, 195);
+    SDL_RenderFillRect(renderer_.get(), &dim);
+
+    const int bw = 680;
+    const int bh = 250;
+    SDL_Rect box{(w - bw) / 2, (h - bh) / 2, bw, bh};
+    SDL_SetRenderDrawColor(renderer_.get(), 18, 26, 38, 248);
+    SDL_RenderFillRect(renderer_.get(), &box);
+    SDL_SetRenderDrawColor(renderer_.get(), 95, 225, 195, 255);
+    SDL_RenderDrawRect(renderer_.get(), &box);
+
+    const std::string hdr = std::string("AIML VIVA TERMINAL - TOPIC: ") + q.topic;
+    BitmapFont::drawText(renderer_.get(), hdr, box.x + 24, box.y + 22, 2, SDL_Color{255, 215, 100, 255});
+    BitmapFont::drawText(renderer_.get(), q.prompt, box.x + 24, box.y + 68, 1, SDL_Color{235, 245, 255, 255});
+    for (int i = 0; i < 3; ++i) {
+        BitmapFont::drawText(renderer_.get(), q.options[i], box.x + 36, box.y + 106 + i * 32, 2,
+                             SDL_Color{140, 230, 255, 255});
+    }
+    BitmapFont::drawText(renderer_.get(), "PRESS 1, 2, OR 3 TO ANSWER  |  ESC: CANCEL",
+                         box.x + 24, box.y + bh - 28, 1, SDL_Color{150, 170, 190, 255});
 }
 
 void Game::renderDeathOverlay() {

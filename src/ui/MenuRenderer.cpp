@@ -1,5 +1,6 @@
 #include "ui/MenuRenderer.hpp"
 #include "ui/BitmapFont.hpp"
+#include <algorithm>
 #include <array>
 #include <cmath>
 
@@ -45,10 +46,10 @@ void drawButton(SDL_Renderer* renderer,
 std::vector<SDL_Rect> MenuRenderer::buttonRects(int itemCount, int viewW, int viewH) {
     std::vector<SDL_Rect> rects;
     constexpr int kBtnW = 280;
-    constexpr int kBtnH = 48;
-    constexpr int kGap = 16;
+    constexpr int kBtnH = 44;
+    constexpr int kGap = 13;
     const int totalH = itemCount * kBtnH + (itemCount - 1) * kGap;
-    const int startY = (viewH - totalH) / 2 + 30;
+    const int startY = (viewH - totalH) / 2 + 28;
     const int startX = (viewW - kBtnW) / 2;
 
     for (int i = 0; i < itemCount; ++i) {
@@ -68,6 +69,91 @@ int MenuRenderer::hitTestButton(int mouseX, int mouseY, int itemCount, int viewW
     return -1;
 }
 
+void MenuRenderer::renderSplash(SDL_Renderer* renderer,
+                                int viewW,
+                                int viewH,
+                                float animClock) {
+    SDL_SetRenderDrawColor(renderer, 10, 14, 20, 255);
+    SDL_RenderClear(renderer);
+
+    SDL_SetRenderDrawColor(renderer, 20, 30, 44, 160);
+    for (int x = 0; x < viewW; x += 48) SDL_RenderDrawLine(renderer, x, 0, x, viewH);
+    for (int y = 0; y < viewH; y += 48) SDL_RenderDrawLine(renderer, 0, y, viewW, y);
+
+    const float fade = std::clamp(animClock / 0.8f, 0.0f, 1.0f);
+    const Uint8 a = static_cast<Uint8>(fade * 255.0f);
+    const int cy = viewH / 2;
+
+    auto drawCentered = [&](const std::string& text, int y, int scale, SDL_Color col) {
+        col.a = a;
+        const int w = BitmapFont::textWidth(text, scale);
+        BitmapFont::drawText(renderer, text, (viewW - w) / 2, y, scale, col);
+    };
+
+    drawCentered("NEUROSTRIKE: OPERATION BLACKOUT", cy - 175, 3, SDL_Color{85, 225, 175, 255});
+    if (animClock >= 0.4f) {
+        drawCentered("MADE BY", cy - 105, 2, SDL_Color{150, 195, 235, 255});
+        drawCentered("RAM KUMAR SHARMA   |   NIDHISH KUMAR", cy - 62, 2, SDL_Color{245, 250, 255, 255});
+        drawCentered("NISHANT SINGH   |   PRAVEEN MAURYA", cy - 28, 2, SDL_Color{245, 250, 255, 255});
+    }
+    if (animClock >= 1.1f) {
+        drawCentered("CSE (AIML), 2ND YEAR, 4TH SEMESTER", cy + 28, 2, SDL_Color{255, 215, 110, 255});
+        drawCentered("NOIDA INSTITUTE OF ENGINEERING AND TECHNOLOGY (NIET), GREATER NOIDA",
+                     cy + 66, 1, SDL_Color{170, 215, 255, 255});
+        drawCentered("ESD PROJECT", cy + 96, 2, SDL_Color{110, 235, 185, 255});
+    }
+    drawCentered("PRESS ANY KEY OR CLICK TO SKIP", viewH - 46, 1, SDL_Color{140, 160, 185, 220});
+}
+
+void MenuRenderer::renderCredits(SDL_Renderer* renderer,
+                                 int viewW,
+                                 int viewH,
+                                 float scrollY,
+                                 int secretsFound,
+                                 int totalSecrets) {
+    SDL_SetRenderDrawColor(renderer, 12, 16, 22, 255);
+    SDL_RenderClear(renderer);
+
+    struct CreditLine { const char* text; int scale; SDL_Color col; };
+    const CreditLine lines[] = {
+        {"NEUROSTRIKE: OPERATION BLACKOUT", 3, SDL_Color{85, 225, 175, 255}},
+        {"MADE BY", 2, SDL_Color{150, 195, 235, 255}},
+        {"RAM KUMAR SHARMA", 2, SDL_Color{255, 255, 255, 255}},
+        {"NIDHISH KUMAR", 2, SDL_Color{255, 255, 255, 255}},
+        {"NISHANT SINGH", 2, SDL_Color{255, 255, 255, 255}},
+        {"PRAVEEN MAURYA", 2, SDL_Color{255, 255, 255, 255}},
+        {"", 1, SDL_Color{0, 0, 0, 0}},
+        {"CSE (AIML), 2ND YEAR, 4TH SEMESTER", 2, SDL_Color{255, 215, 110, 255}},
+        {"NOIDA INSTITUTE OF ENGINEERING AND TECHNOLOGY (NIET), GREATER NOIDA", 1, SDL_Color{170, 215, 255, 255}},
+        {"ESD PROJECT", 2, SDL_Color{110, 235, 185, 255}},
+        {"", 1, SDL_Color{0, 0, 0, 0}},
+        {"ASSETS: KENNEY.NL (CC0 1.0) & ORIGINAL ART", 1, SDL_Color{180, 195, 210, 255}},
+        {"BUILT WITH C++17, C11, SDL2, CMAKE, NINJA", 1, SDL_Color{180, 195, 210, 255}},
+        {"SECRET MENU CODES: RAM, NIDHISH, NISHANT, PRAVEEN, NIET", 1, SDL_Color{255, 215, 110, 240}},
+    };
+
+    int y = viewH - static_cast<int>(scrollY);
+    for (const auto& line : lines) {
+        if (line.text[0] != '\0' && y > -40 && y < viewH + 40) {
+            const int w = BitmapFont::textWidth(line.text, line.scale);
+            BitmapFont::drawText(renderer, line.text, (viewW - w) / 2, y, line.scale, line.col);
+        }
+        y += (line.scale >= 3) ? 56 : (line.scale == 2 ? 40 : 28);
+    }
+
+    SDL_Rect footer{0, viewH - 94, viewW, 94};
+    SDL_SetRenderDrawColor(renderer, 12, 16, 22, 255);
+    SDL_RenderFillRect(renderer, &footer);
+
+    const std::string sec = "SECRETS FOUND: " + std::to_string(secretsFound) + "/" + std::to_string(totalSecrets);
+    const int sw = BitmapFont::textWidth(sec, 2);
+    BitmapFont::drawText(renderer, sec, (viewW - sw) / 2, viewH - 76, 2, SDL_Color{255, 220, 95, 255});
+
+    const std::string back = "PRESS ESC / ENTER / CLICK TO RETURN";
+    const int bw = BitmapFont::textWidth(back, 1);
+    BitmapFont::drawText(renderer, back, (viewW - bw) / 2, viewH - 36, 1, SDL_Color{145, 165, 185, 255});
+}
+
 void MenuRenderer::renderMainMenu(SDL_Renderer* renderer,
                                   int viewW,
                                   int viewH,
@@ -78,7 +164,11 @@ void MenuRenderer::renderMainMenu(SDL_Renderer* renderer,
                                   int coins,
                                   int equippedSkin,
                                   int equippedKnife,
-                                  int totalStars) {
+                                  int totalStars,
+                                  int secretsFound,
+                                  int totalSecrets,
+                                  bool devRoomUnlocked,
+                                  const std::string& toastMsg) {
     SDL_SetRenderDrawColor(renderer, 14, 18, 24, 255);
     SDL_RenderClear(renderer);
 
@@ -96,21 +186,34 @@ void MenuRenderer::renderMainMenu(SDL_Renderer* renderer,
 
     const std::string title = "NEUROSTRIKE";
     const int titleW = BitmapFont::textWidth(title, 5);
-    BitmapFont::drawText(renderer, title, (viewW - titleW) / 2, viewH / 2 - 210, 5,
+    BitmapFont::drawText(renderer, title, (viewW - titleW) / 2, viewH / 2 - 245, 5,
                          SDL_Color{85, 220, 175, 255});
 
     const std::string sub = "OPERATION BLACKOUT  |  STEALTH  |  COMBAT  |  PUZZLES";
     const int subW = BitmapFont::textWidth(sub, 1);
-    BitmapFont::drawText(renderer, sub, (viewW - subW) / 2, viewH / 2 - 155, 1,
+    BitmapFont::drawText(renderer, sub, (viewW - subW) / 2, viewH / 2 - 190, 1,
                          SDL_Color{155, 185, 210, 255});
 
     const char* diffNames[3] = {"RECRUIT", "OPERATIVE", "GHOST"};
-    const auto rects = buttonRects(5, viewW, viewH);
+    const auto rects = buttonRects(6, viewW, viewH);
     drawButton(renderer, rects[0], "NEW GAME", selectedIdx == 0, true);
     drawButton(renderer, rects[1], "CONTINUE", selectedIdx == 1, hasSave);
     drawButton(renderer, rects[2], "SAVE SLOT: " + std::to_string(saveSlot), selectedIdx == 2, true);
     drawButton(renderer, rects[3], std::string("MODE: ") + diffNames[difficulty % 3], selectedIdx == 3, true);
-    drawButton(renderer, rects[4], "QUIT", selectedIdx == 4, true);
+    drawButton(renderer, rects[4], "CREDITS", selectedIdx == 4, true);
+    drawButton(renderer, rects[5], "QUIT", selectedIdx == 5, true);
+
+    const std::string secText = "SECRETS FOUND: " + std::to_string(secretsFound) + "/" + std::to_string(totalSecrets) +
+                                (devRoomUnlocked ? "  |  [D] DEV ROOM UNLOCKED!" : "");
+    const int secW = BitmapFont::textWidth(secText, 1);
+    BitmapFont::drawText(renderer, secText, (viewW - secW) / 2, viewH - 68, 1,
+                         devRoomUnlocked ? SDL_Color{120, 255, 190, 255} : SDL_Color{175, 205, 235, 235});
+
+    if (!toastMsg.empty()) {
+        const int tw = BitmapFont::textWidth(toastMsg, 1);
+        BitmapFont::drawText(renderer, toastMsg, (viewW - tw) / 2, 62, 1,
+                             SDL_Color{120, 255, 190, 255});
+    }
 
     const std::string hint = "ARROWS/MOUSE TO SELECT   ENTER/CLICK TO CONFIRM";
     const int hintW = BitmapFont::textWidth(hint, 1);

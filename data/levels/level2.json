@@ -3793,5 +3793,28 @@
       "x": 28,
       "y": 17
     }
+  ],
+  "secrets": [
+    {
+      "id": "secret_room_nidhish",
+      "speaker": "cipher",
+      "x": 30,
+      "y": 3,
+      "message": "NIDHISH SHADER DEN: 60 FPS LIGHTMAP OR BUST!"
+    },
+    {
+      "id": "landmark_aiml_lab",
+      "speaker": "vex",
+      "x": 33,
+      "y": 4,
+      "message": "CSE (AIML) LAB - 2ND YEAR, 4TH SEMESTER SERVER ROOM"
+    },
+    {
+      "id": "poster_attendance",
+      "speaker": "cipher",
+      "x": 4,
+      "y": 20,
+      "message": "POSTER: ATTENDANCE AT 74.9% - STEALTH MODE ENGAGED!"
+    }
   ]
 }

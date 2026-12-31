@@ -337,6 +337,22 @@ bool TileMap::loadFromFile(const std::string& path, std::string& outError) {
         }
     }
 
+    secretSpots_.clear();
+    if (root.contains("secrets") && root.at("secrets").is_array()) {
+        for (const auto& s : root.at("secrets")) {
+            SecretSpotDef def;
+            def.secretId = s.value("id", "");
+            def.speaker = s.value("speaker", "SECRET");
+            def.message = s.value("message", "");
+            def.tileX = s.value("x", 1);
+            def.tileY = s.value("y", 1);
+            def.isHeal = s.value("heal", false);
+            if (!def.secretId.empty()) {
+                secretSpots_.push_back(std::move(def));
+            }
+        }
+    }
+
     return true;
 }
 

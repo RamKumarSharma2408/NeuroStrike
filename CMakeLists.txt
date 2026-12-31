@@ -185,3 +185,15 @@ target_link_libraries(neurostrike_reachability_tests PRIVATE
     neurostrike_world
 )
 add_test(NAME neurostrike_reachability_tests COMMAND neurostrike_reachability_tests)
+
+add_executable(neurostrike_easter_egg_tests
+    tests/test_easter_eggs.cpp
+)
+target_compile_definitions(neurostrike_easter_egg_tests PRIVATE
+    NEUROSTRIKE_SOURCE_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
+)
+target_link_libraries(neurostrike_easter_egg_tests PRIVATE
+    neurostrike_world
+    neurostrike_persistence
+)
+add_test(NAME neurostrike_easter_egg_tests COMMAND neurostrike_easter_egg_tests)

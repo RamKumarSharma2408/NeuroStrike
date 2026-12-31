@@ -4202,5 +4202,21 @@
       "x": 30,
       "y": 19
     }
+  ],
+  "secrets": [
+    {
+      "id": "secret_room_praveen",
+      "speaker": "cipher",
+      "x": 32,
+      "y": 18,
+      "message": "PRAVEEN CRYPTO VAULT: CAESAR CIPHER? EASY FOR CSE (AIML)!"
+    },
+    {
+      "id": "poster_deadlines",
+      "speaker": "cipher",
+      "x": 5,
+      "y": 3,
+      "message": "POSTER: DEADLINE PROXIMITY - ALERT LEVEL CRITICAL!"
+    }
   ]
 }

@@ -17,6 +17,18 @@ public:
     static std::vector<SDL_Rect> buttonRects(int itemCount, int viewW, int viewH);
     static int hitTestButton(int mouseX, int mouseY, int itemCount, int viewW, int viewH);
 
+    static void renderSplash(SDL_Renderer* renderer,
+                             int viewW,
+                             int viewH,
+                             float animClock);
+
+    static void renderCredits(SDL_Renderer* renderer,
+                              int viewW,
+                              int viewH,
+                              float scrollY,
+                              int secretsFound,
+                              int totalSecrets);
+
     static void renderMainMenu(SDL_Renderer* renderer,
                                int viewW,
                                int viewH,
@@ -27,7 +39,11 @@ public:
                                int coins = 0,
                                int equippedSkin = 0,
                                int equippedKnife = 0,
-                               int totalStars = 0);
+                               int totalStars = 0,
+                               int secretsFound = 0,
+                               int totalSecrets = 24,
+                               bool devRoomUnlocked = false,
+                               const std::string& toastMsg = "");
 
     static void renderPauseMenu(SDL_Renderer* renderer,
                                 int viewW,

@@ -3764,5 +3764,29 @@
       "x": 28,
       "y": 17
     }
+  ],
+  "secrets": [
+    {
+      "id": "secret_room_nishant",
+      "speaker": "cipher",
+      "x": 4,
+      "y": 17,
+      "message": "NISHANT AI BUNKER: GUARD FSM = IDLE -> COFFEE -> ALERT!"
+    },
+    {
+      "id": "landmark_canteen",
+      "speaker": "vex",
+      "x": 19,
+      "y": 12,
+      "heal": true,
+      "message": "NIET CANTEEN: FRESH SAMOSA & CHAI! (+25 HP)"
+    },
+    {
+      "id": "poster_assignments",
+      "speaker": "cipher",
+      "x": 31,
+      "y": 3,
+      "message": "POSTER: ASSIGNMENT DUE 11:59 PM | COMMITTED AT 11:58 PM!"
+    }
   ]
 }

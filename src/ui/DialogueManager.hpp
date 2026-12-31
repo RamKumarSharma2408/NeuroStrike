@@ -17,6 +17,7 @@ class DialogueManager {
 public:
     bool loadLines(const std::string& path, std::string& outError);
     void trigger(const std::string& character, const std::string& event, AssetManager& assets);
+    void showCustom(const std::string& character, const std::string& text, float duration = 4.2f);
     void update(float dt);
     void render(SDL_Renderer* renderer, int viewW, int viewH, const AssetManager& assets) const;
     void clear();

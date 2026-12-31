@@ -78,6 +78,13 @@ bool SaveManager::load(const std::string& path, SaveData& outData) {
                 }
             }
         }
+        if (root.contains("foundSecrets") && root.at("foundSecrets").is_array()) {
+            for (const auto& item : root.at("foundSecrets")) {
+                if (item.is_string()) {
+                    outData.foundSecrets.insert(item.get<std::string>());
+                }
+            }
+        }
         if (root.contains("unlockedUpgrades") && root.at("unlockedUpgrades").is_array()) {
             for (const auto& item : root.at("unlockedUpgrades")) {
                 if (item.is_string()) {
@@ -122,6 +129,7 @@ bool SaveManager::save(const std::string& path, const SaveData& data) {
         root["unlockedUpgrades"] = data.unlockedUpgrades;
         root["usedQuestionIds"] = data.usedQuestionIds;
         root["achievements"] = data.achievements;
+        root["foundSecrets"] = data.foundSecrets;
 
         std::ofstream file(path, std::ios::trunc);
         if (!file.is_open()) {

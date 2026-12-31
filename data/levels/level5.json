@@ -4370,5 +4370,21 @@
       "x": 32,
       "y": 19
     }
+  ],
+  "secrets": [
+    {
+      "id": "secret_room_team",
+      "speaker": "vex",
+      "x": 4,
+      "y": 3,
+      "message": "ESD PROJECT TIME CAPSULE: RAM KUMAR SHARMA, NIDHISH KUMAR, NISHANT SINGH, PRAVEEN MAURYA"
+    },
+    {
+      "id": "poster_laptop",
+      "speaker": "cipher",
+      "x": 35,
+      "y": 3,
+      "message": "TERMINAL: CERTIFIED - IT WORKS ON MY LAPTOP (TM)!"
+    }
   ]
 }
