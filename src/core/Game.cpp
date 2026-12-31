@@ -447,14 +447,17 @@ void Game::resetLevel() {
     playerInShadow_ = false;
     levelElapsedSec_ = 0.0f;
     levelDetections_ = 0;
+    victoryClock_ = 0.0f;
+    hitStopTimer_ = 0.0f;
+    introFlyTimer_ = 1.25f;
     gunshotSoundTimer_ = 0.0f;
     screenShakeTimer_ = 0.0f;
     screenShakeIntensity_ = 0.0f;
 
     const int worldW = tileMap_.width() * tileMap_.tileSize();
     const int worldH = tileMap_.height() * tileMap_.tileSize();
-    camera_.follow(playerRect_.x + playerRect_.w * 0.5f,
-                   playerRect_.y + playerRect_.h * 0.5f,
+    camera_.follow(static_cast<float>(worldW) * 0.5f,
+                   static_cast<float>(worldH) * 0.5f,
                    worldW,
                    worldH);
 }
@@ -691,6 +694,11 @@ bool Game::captureScreenshots(const std::string& outDir, std::string& outError) 
         stateManager_.setScreen(ScreenMode::Playing);
         dialogue_.update(2.0f);
         camera_.setZoom(1.25f);
+        const float worldW = static_cast<float>(tileMap_.width() * tileMap_.tileSize());
+        const float worldH = static_cast<float>(tileMap_.height() * tileMap_.tileSize());
+        camera_.follow(playerRect_.x + playerRect_.w * 0.5f,
+                       playerRect_.y + playerRect_.h * 0.5f,
+                       static_cast<int>(worldW), static_cast<int>(worldH));
         renderFrame();
         if (!saveCurrentRenderBmp(outDir + "/level" + std::to_string(lvl) + ".bmp")) {
             outError = "Failed to save level" + std::to_string(lvl) + ".bmp";
@@ -698,8 +706,6 @@ bool Game::captureScreenshots(const std::string& outDir, std::string& outError) 
         }
 
         // Full-map overview screenshot for Gate 2 verification
-        const float worldW = static_cast<float>(tileMap_.width() * tileMap_.tileSize());
-        const float worldH = static_cast<float>(tileMap_.height() * tileMap_.tileSize());
         const float fitZoom = std::min(static_cast<float>(camera_.viewWidth()) / std::max(1.0f, worldW),
                                        static_cast<float>(camera_.viewHeight()) / std::max(1.0f, worldH));
         camera_.setZoom(fitZoom);
@@ -834,8 +840,10 @@ void Game::handleMenuEvent(const SDL_Event& event) {
             toggleFullscreen();
         } else if (sym == SDLK_UP || sym == SDLK_w) {
             menuSelection_ = (menuSelection_ + itemCount - 1) % itemCount;
+            assets_.playSfx("ui_click");
         } else if (sym == SDLK_DOWN || sym == SDLK_s) {
             menuSelection_ = (menuSelection_ + 1) % itemCount;
+            assets_.playSfx("ui_click");
         } else if (screen == ScreenMode::MainMenu && (sym == SDLK_LEFT || sym == SDLK_RIGHT)) {
             if (menuSelection_ == 2) {
                 switchSaveSlot(saveSlot_ + ((sym == SDLK_RIGHT) ? 1 : -1));
@@ -879,6 +887,7 @@ void Game::handleMenuEvent(const SDL_Event& event) {
             }
             SaveManager::save(savePath_, saveData_);
         } else if (sym == SDLK_RETURN || sym == SDLK_SPACE) {
+            assets_.playSfx("ui_confirm");
             activateMenuSelection();
         } else if (sym == SDLK_ESCAPE && screen == ScreenMode::Paused) {
             stateManager_.setScreen(ScreenMode::Playing);
@@ -1080,11 +1089,12 @@ void Game::tryTakedown() {
         takedownLungeDir_ = Vec2{dx / len, dy / len};
     }
     takedownAnimTimer_ = 0.28f;
+    hitStopTimer_ = 0.045f;
     saveData_.coins += 10;
     fallenBodies_.push_back(FallenBody{gc.x, gc.y, g.facingRad() + 1.57f, 10.0f, g.archetype()});
     guards_[static_cast<size_t>(idx)].takeDamage(9999);
     particles_.spawnBurst(gc.x, gc.y, 12, 110.0f, 0.35f, 4, SDL_Color{120, 235, 190, 255});
-    assets_.playSfx("hit");
+    assets_.playSfx("impact_heavy");
     dialogue_.trigger("cipher", "takedown", assets_);
 }
 
@@ -1140,7 +1150,17 @@ void Game::tryInteract() {
 }
 
 void Game::update(float dt) {
+    if (stateManager_.screen() == ScreenMode::LevelComplete ||
+        stateManager_.screen() == ScreenMode::CampaignComplete) {
+        victoryClock_ += dt;
+        return;
+    }
     if (stateManager_.screen() != ScreenMode::Playing || stateManager_.isPlayerDead()) {
+        return;
+    }
+    if (hitStopTimer_ > 0.0f) {
+        hitStopTimer_ = std::max(0.0f, hitStopTimer_ - dt);
+        screenShakeTimer_ = std::max(0.0f, screenShakeTimer_ - dt);
         return;
     }
     animClock_ += dt;
@@ -1332,7 +1352,15 @@ void Game::update(float dt) {
         if (footprintTimer_ <= 0.0f) {
             const float side = (std::sin(playerStridePhase_) >= 0.0f) ? 4.0f : -4.0f;
             atmosphere_.addFootprint(playerCenter.x - aimDir_.y * side, playerCenter.y + aimDir_.x * side);
-            footprintTimer_ = isSneaking ? 0.36f : 0.20f;
+            const int gid = tileMap_.groundTileAt(ptx, pty);
+            if (gid >= 1 && gid <= 4) {
+                assets_.playSfx("footstep_grass");
+            } else if (gid >= 42 && gid <= 47) {
+                assets_.playSfx("footstep_wood");
+            } else {
+                assets_.playSfx("footstep_stone");
+            }
+            footprintTimer_ = isSneaking ? 0.36f : 0.24f;
         }
     }
     takedownAnimTimer_ = std::max(0.0f, takedownAnimTimer_ - dt);
@@ -1379,15 +1407,18 @@ void Game::update(float dt) {
     }
 
     if (events.explosionTriggered) {
-        assets_.playSfx("explosion");
+        assets_.playPositionalSfx("explosion", events.explosionPos.x - playerCenter.x,
+                                  events.explosionPos.y - playerCenter.y);
         particles_.spawnBurst(events.explosionPos.x, events.explosionPos.y,
-                              24, 220.0f, 0.55f, 6, SDL_Color{255, 145, 50, 255});
+                              24, 220.0f, 0.55f, 7, SDL_Color{255, 145, 50, 255});
+        hitStopTimer_ = 0.055f;
         screenShakeTimer_ = 0.35f;
         screenShakeIntensity_ = 10.0f;
         dialogue_.trigger("vex", "explosion", assets_);
     }
     if (events.glassBroken) {
-        assets_.playSfx("glass");
+        assets_.playPositionalSfx("glass", events.glassPos.x - playerCenter.x,
+                                  events.glassPos.y - playerCenter.y);
         particles_.spawnBurst(events.glassPos.x, events.glassPos.y,
                               12, 140.0f, 0.35f, 3, SDL_Color{185, 240, 255, 230});
         dialogue_.trigger("guard", "glass", assets_);
@@ -1486,9 +1517,13 @@ void Game::update(float dt) {
         screenShakeTimer_ = 0.16f;
         screenShakeIntensity_ = 6.0f;
     } else if (events.guardHit) {
-        assets_.playSfx("hit");
+        assets_.playPositionalSfx("impact_soft", events.lastHitPos.x - playerCenter.x,
+                                  events.lastHitPos.y - playerCenter.y);
         particles_.spawnBurst(events.lastHitPos.x, events.lastHitPos.y,
-                              7, 120.0f, 0.20f, 3, SDL_Color{255, 215, 110, 255});
+                              7, 120.0f, 0.20f, 4, SDL_Color{255, 215, 110, 255});
+        if (events.guardKilled) {
+            hitStopTimer_ = 0.04f;
+        }
         screenShakeTimer_ = std::max(screenShakeTimer_, 0.07f);
         screenShakeIntensity_ = std::max(screenShakeIntensity_, 2.5f);
     }
@@ -1564,6 +1599,8 @@ void Game::update(float dt) {
             const int stars = (levelDetections_ == 0 && levelElapsedSec_ < 110.0f) ? 3
                               : (levelDetections_ <= 1)                           ? 2
                                                                                   : 1;
+            lastEarnedStars_ = stars;
+            victoryClock_ = 0.0f;
             const size_t lvlIdx = static_cast<size_t>(std::clamp(currentLevel_ - 1, 0, 4));
             saveData_.levelStars[lvlIdx] = std::max(saveData_.levelStars[lvlIdx], stars);
             saveData_.coins += stars * 20;
@@ -1584,9 +1621,17 @@ void Game::update(float dt) {
 
     const int worldW = tileMap_.width() * tileMap_.tileSize();
     const int worldH = tileMap_.height() * tileMap_.tileSize();
-    camera_.followSmoothLookAhead(playerCenter.x, playerCenter.y,
-                                  aimDir_.x * 38.0f, aimDir_.y * 38.0f,
-                                  worldW, worldH, dt, 10.0f);
+    if (isMoving || (mouseButtons & SDL_BUTTON(SDL_BUTTON_LEFT)) != 0) {
+        introFlyTimer_ = 0.0f;
+    }
+    if (introFlyTimer_ > 0.0f) {
+        introFlyTimer_ = std::max(0.0f, introFlyTimer_ - dt);
+        camera_.followSmoothLookAhead(playerCenter.x, playerCenter.y, 0.0f, 0.0f, worldW, worldH, dt, 2.8f);
+    } else {
+        camera_.followSmoothLookAhead(playerCenter.x, playerCenter.y,
+                                      aimDir_.x * 38.0f, aimDir_.y * 38.0f,
+                                      worldW, worldH, dt, 10.0f);
+    }
 }
 
 void Game::render() {
@@ -2067,7 +2112,7 @@ void Game::renderFrame() {
     }
 
     // LAYER 8: Particles & Weather
-    particles_.render(renderer_.get(), camX, camY, zoom, softLightTex);
+    particles_.render(renderer_.get(), camX, camY, zoom, assets_.texture("smoke_puff"));
     atmosphere_.renderScreenWeather(renderer_.get());
 
     // LAYER 9: UI & Debug
@@ -2112,11 +2157,11 @@ void Game::renderFrame() {
     } else if (stateManager_.screen() == ScreenMode::LevelComplete) {
         MenuRenderer::renderLevelComplete(
             renderer_.get(), camera_.viewWidth(), camera_.viewHeight(), currentLevel_, false,
-            computeRank(), levelElapsedSec_, levelDetections_);
+            computeRank(), levelElapsedSec_, levelDetections_, lastEarnedStars_, victoryClock_);
     } else if (stateManager_.screen() == ScreenMode::CampaignComplete) {
         MenuRenderer::renderLevelComplete(
             renderer_.get(), camera_.viewWidth(), camera_.viewHeight(), currentLevel_, true,
-            computeRank(), levelElapsedSec_, levelDetections_);
+            computeRank(), levelElapsedSec_, levelDetections_, lastEarnedStars_, victoryClock_);
     } else if (stateManager_.isPlayerDead()) {
         renderDeathOverlay();
     }

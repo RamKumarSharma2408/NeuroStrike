@@ -1,5 +1,7 @@
 #include "ui/MenuRenderer.hpp"
 #include "ui/BitmapFont.hpp"
+#include <array>
+#include <cmath>
 
 namespace neurostrike {
 
@@ -168,28 +170,55 @@ void MenuRenderer::renderLevelComplete(SDL_Renderer* renderer,
                                        bool isCampaignEnd,
                                        char rank,
                                        float elapsedSec,
-                                       int detections) {
+                                       int detections,
+                                       int stars,
+                                       float animClock) {
     SDL_Rect dim{0, 0, viewW, viewH};
     SDL_SetRenderDrawColor(renderer, 8, 14, 12, 205);
     SDL_RenderFillRect(renderer, &dim);
 
     const std::string title = isCampaignEnd ? "MISSION ACCOMPLISHED!" : "SECTOR CLEARED!";
     const int titleW = BitmapFont::textWidth(title, 3);
-    BitmapFont::drawText(renderer, title, (viewW - titleW) / 2, viewH / 2 - 145, 3,
+    BitmapFont::drawText(renderer, title, (viewW - titleW) / 2, viewH / 2 - 165, 3,
                          SDL_Color{85, 235, 145, 255});
+
+    // Animated 5-point victory stars
+    for (int s = 0; s < 3; ++s) {
+        const bool earned = (s < stars);
+        const float delay = static_cast<float>(s) * 0.25f;
+        const float pop = earned ? std::min(1.15f, std::max(0.25f, (animClock - delay) * 3.0f)) : 0.8f;
+        const float scale = (pop > 1.0f) ? (1.0f + (1.15f - pop) * 0.8f) : pop;
+        const float cx = static_cast<float>(viewW) * 0.5f + static_cast<float>(s - 1) * 56.0f;
+        const float cy = static_cast<float>(viewH) * 0.5f - 115.0f;
+        const float outerR = 18.0f * scale;
+        const float innerR = 8.0f * scale;
+        const SDL_Color starCol = earned ? SDL_Color{255, 215, 65, 255} : SDL_Color{55, 65, 75, 180};
+        std::array<SDL_Vertex, 30> verts{};
+        const SDL_FPoint center{cx, cy};
+        for (int i = 0; i < 10; ++i) {
+            const float a0 = -1.5707963f + static_cast<float>(i) * 0.6283185f;
+            const float a1 = -1.5707963f + static_cast<float>(i + 1) * 0.6283185f;
+            const float r0 = (i % 2 == 0) ? outerR : innerR;
+            const float r1 = ((i + 1) % 2 == 0) ? outerR : innerR;
+            verts[static_cast<size_t>(i) * 3 + 0] = SDL_Vertex{center, starCol, {0, 0}};
+            verts[static_cast<size_t>(i) * 3 + 1] = SDL_Vertex{SDL_FPoint{cx + std::cos(a0) * r0, cy + std::sin(a0) * r0}, starCol, {0, 0}};
+            verts[static_cast<size_t>(i) * 3 + 2] = SDL_Vertex{SDL_FPoint{cx + std::cos(a1) * r1, cy + std::sin(a1) * r1}, starCol, {0, 0}};
+        }
+        SDL_RenderGeometry(renderer, nullptr, verts.data(), 30, nullptr, 0);
+    }
 
     const std::string msg = isCampaignEnd
                                 ? "NETWORK RESTORED. PROGRESS SAVED."
                                 : ("MISSION " + std::to_string(completedLevel) + " COMPLETE. PROGRESS SAVED.");
     const int msgW = BitmapFont::textWidth(msg, 2);
-    BitmapFont::drawText(renderer, msg, (viewW - msgW) / 2, viewH / 2 - 92, 2,
+    BitmapFont::drawText(renderer, msg, (viewW - msgW) / 2, viewH / 2 - 75, 2,
                          SDL_Color{215, 235, 225, 255});
 
     const std::string stats = "RANK: " + std::string(1, rank) +
                               "   TIME: " + std::to_string(static_cast<int>(elapsedSec)) + "S" +
                               "   ALERTS: " + std::to_string(detections);
     const int sw = BitmapFont::textWidth(stats, 2);
-    BitmapFont::drawText(renderer, stats, (viewW - sw) / 2, viewH / 2 - 52, 2,
+    BitmapFont::drawText(renderer, stats, (viewW - sw) / 2, viewH / 2 - 38, 2,
                          SDL_Color{255, 225, 110, 255});
 
     const auto rects = buttonRects(1, viewW, viewH);

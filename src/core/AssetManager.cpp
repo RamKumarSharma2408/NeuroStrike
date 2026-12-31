@@ -117,6 +117,9 @@ void AssetManager::init(SDL_Renderer* renderer) {
             loadTexture(renderer, key, "topdown/Tiles/" + key + ".png");
         }
 
+        // Kenney smoke pack
+        loadTexture(renderer, "smoke_puff", "smokeparticleassets/PNG/Black smoke/blackSmoke00.png");
+
         // Legacy/prop sprites
         loadTexture(renderer, "floor", "topdown/Tiles/tile_07.png");
         loadTexture(renderer, "wall", "sprites/wall.png");
@@ -155,6 +158,14 @@ void AssetManager::init(SDL_Renderer* renderer) {
         loadSfx("explosion", "audio/explosion.wav");
         loadSfx("glass", "audio/glass.wav");
         loadSfx("radio_blip", "audio/radio_blip.wav");
+        loadSfx("footstep_grass", "kenney_impactsounds/Audio/footstep_grass_000.ogg");
+        loadSfx("footstep_stone", "kenney_impactsounds/Audio/footstep_concrete_000.ogg");
+        loadSfx("footstep_wood", "kenney_impactsounds/Audio/footstep_carpet_000.ogg");
+        loadSfx("impact_heavy", "kenney_impactsounds/Audio/impactPlate_heavy_000.ogg");
+        loadSfx("impact_soft", "kenney_impactsounds/Audio/impactSoft_medium_000.ogg");
+        loadSfx("ui_click", "kenney_interfacesounds/Audio/click_001.ogg");
+        loadSfx("ui_confirm", "kenney_interfacesounds/Audio/confirmation_001.ogg");
+        loadSfx("ui_error", "kenney_interfacesounds/Audio/error_001.ogg");
 
         const std::string musicPath = resolveAssetPath("audio/music_stealth.wav");
         music_.reset(Mix_LoadMUS(musicPath.c_str()));
@@ -227,7 +238,24 @@ void AssetManager::playSfx(const std::string& name) const {
     if (!audioReady_ || sfxVolume_ <= 0) return;
     const auto it = sfx_.find(name);
     if (it != sfx_.end() && it->second) {
-        Mix_PlayChannel(-1, it->second.get(), 0);
+        const int ch = Mix_PlayChannel(-1, it->second.get(), 0);
+        if (ch >= 0) Mix_SetPosition(ch, 0, 0);
+    }
+}
+
+void AssetManager::playPositionalSfx(const std::string& name, float dx, float dy, float maxDist) const {
+    if (!audioReady_ || sfxVolume_ <= 0) return;
+    const auto it = sfx_.find(name);
+    if (it == sfx_.end() || !it->second) return;
+    const float dist = std::sqrt(dx * dx + dy * dy);
+    if (dist > maxDist) return;
+    const int ch = Mix_PlayChannel(-1, it->second.get(), 0);
+    if (ch >= 0) {
+        const float deg = std::atan2(dx, -dy) * (180.0f / 3.14159265f);
+        Sint16 angle = static_cast<Sint16>(std::lround(deg));
+        if (angle < 0) angle += 360;
+        const Uint8 atten = static_cast<Uint8>(std::clamp((dist / maxDist) * 230.0f, 0.0f, 255.0f));
+        Mix_SetPosition(ch, angle, atten);
     }
 }
 
@@ -237,9 +265,14 @@ bool AssetManager::playVoice(const std::string& character, const std::string& ev
     auto it = sfx_.find(key);
     if (it == sfx_.end()) {
         const std::string rel = "voice/" + character + "/" + event + "_" + std::to_string(index) + ".ogg";
-        const std::string full = resolveAssetPath(rel);
+        std::string full = resolveAssetPath(rel);
         if (!std::filesystem::exists(full)) {
-            return false;
+            const int clipIdx = ((std::max(1, index) - 1) % 10) + 1;
+            const std::string folder = (character == "vex") ? "Female" : "Male";
+            full = resolveAssetPath("kenney_voiceoverpack/" + folder + "/" + std::to_string(clipIdx) + ".ogg");
+            if (!std::filesystem::exists(full)) {
+                return false;
+            }
         }
         ChunkPtr chunk(Mix_LoadWAV(full.c_str()));
         if (!chunk) {
@@ -248,7 +281,8 @@ bool AssetManager::playVoice(const std::string& character, const std::string& ev
         it = sfx_.emplace(key, std::move(chunk)).first;
     }
     if (it->second) {
-        Mix_PlayChannel(-1, it->second.get(), 0);
+        const int ch = Mix_PlayChannel(-1, it->second.get(), 0);
+        if (ch >= 0) Mix_SetPosition(ch, 0, 0);
         return true;
     }
     return false;

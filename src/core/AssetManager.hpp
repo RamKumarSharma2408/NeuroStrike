@@ -41,6 +41,7 @@ public:
 
     SDL_Texture* texture(const std::string& name) const;
     void playSfx(const std::string& name) const;
+    void playPositionalSfx(const std::string& name, float dx, float dy, float maxDist = 750.0f) const;
     bool playVoice(const std::string& character, const std::string& event, int index);
     void setSfxVolume(int percent);
     void setMusicVolume(int percent);

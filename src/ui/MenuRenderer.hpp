@@ -44,7 +44,9 @@ public:
                                     bool isCampaignEnd,
                                     char rank,
                                     float elapsedSec,
-                                    int detections);
+                                    int detections,
+                                    int stars = 3,
+                                    float animClock = 1.0f);
 
     static void renderBriefing(SDL_Renderer* renderer,
                                int viewW,

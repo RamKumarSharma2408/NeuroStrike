@@ -132,6 +132,10 @@ private:
     float levelElapsedSec_ = 0.0f;
     int levelDetections_ = 0;
     float animClock_ = 0.0f;
+    float victoryClock_ = 0.0f;
+    float hitStopTimer_ = 0.0f;
+    float introFlyTimer_ = 0.0f;
+    int lastEarnedStars_ = 3;
     float playerStridePhase_ = 0.0f;
     float playerVisualAngleRad_ = 0.0f;
     float takedownAnimTimer_ = 0.0f;
