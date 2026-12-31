@@ -110,6 +110,10 @@ void MenuRenderer::renderMainMenu(SDL_Renderer* renderer,
     const int hintW = BitmapFont::textWidth(hint, 1);
     BitmapFont::drawText(renderer, hint, (viewW - hintW) / 2, viewH - 42, 1,
                          SDL_Color{130, 145, 165, 255});
+
+    const std::string ver = "BUILD V2.2 - OVERHAUL (BRANCH V2)";
+    BitmapFont::drawText(renderer, ver, 36, viewH - 42, 1,
+                         SDL_Color{95, 200, 165, 230});
 }
 
 void MenuRenderer::renderPauseMenu(SDL_Renderer* renderer,

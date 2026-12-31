@@ -15,3 +15,6 @@
    - Renders Main Menu and each configured level cleanly to `.bmp` files in `<dir>` using `SDL_RenderReadPixels` + `SDL_SaveBMP` (no external image-encoding dependency needed; `.bmp` is directly inspectable via `read_file` or converted to PNG).
 4. **Boss Puzzle-Shield Mechanic (Level 5):**
    - The Command Core Boss starts with an active energy shield (`shielded = true`) that deflects bullets. Dealing shield-breaker damage or pressing `E` near a Shield Terminal / hitting the Boss's shield threshold triggers a quick tactical puzzle; solving it drops the shield so the Boss can be defeated.
+5. **Gate 0 Root Cause (Why Visuals Looked Like Circles/Blocks):**
+   - The Kenney overhaul packs (`topdown`, `smokeparticleassets`, `kenney_*`) were inside `files/neurostrike_overhaul_pack.zip` and had not been extracted into `assets/`, while `AssetManager` silently fell back to programmatic circles/rectangles when textures were missing.
+   - Fix: Extracted all Kenney CC0 packs into `assets/`, removed silent shape fallbacks, and made missing textures log a clear `ERROR:` to `stderr` and render bright magenta (`#FF00FF`) so missing assets are never hidden.

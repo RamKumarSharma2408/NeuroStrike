@@ -5,6 +5,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace neurostrike {
 
@@ -54,6 +55,8 @@ private:
     int musicVolume_ = 50;
 
     std::unordered_map<std::string, TexturePtr> textures_;
+    TexturePtr missingTex_;
+    mutable std::unordered_set<std::string> warnedMissing_;
     std::unordered_map<std::string, ChunkPtr> sfx_;
     MusicPtr music_;
 };

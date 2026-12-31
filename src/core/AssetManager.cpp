@@ -26,12 +26,55 @@ std::string resolveAssetPath(const std::string& relPath) {
 }  // namespace
 
 void AssetManager::init(SDL_Renderer* renderer) {
+    if (renderer != nullptr) {
+        SDL_Surface* surf = SDL_CreateRGBSurfaceWithFormat(0, 16, 16, 32, SDL_PIXELFORMAT_RGBA32);
+        if (surf != nullptr) {
+            SDL_FillRect(surf, nullptr, SDL_MapRGBA(surf->format, 255, 0, 255, 255));
+            missingTex_.reset(SDL_CreateTextureFromSurface(renderer, surf));
+            SDL_FreeSurface(surf);
+        }
+    }
+
     if ((IMG_Init(IMG_INIT_PNG) & IMG_INIT_PNG) != 0) {
         imgInitialized_ = true;
-        loadTexture(renderer, "floor", "sprites/floor.png");
+        // Kenney top-down character poses (Gate 0 & Gate 3)
+        loadTexture(renderer, "hitman_silencer", "topdown/Hitman 1/hitman1_silencer.png");
+        loadTexture(renderer, "hitman_gun", "topdown/Hitman 1/hitman1_gun.png");
+        loadTexture(renderer, "hitman_machine", "topdown/Hitman 1/hitman1_machine.png");
+        loadTexture(renderer, "hitman_reload", "topdown/Hitman 1/hitman1_reload.png");
+        loadTexture(renderer, "hitman_hold", "topdown/Hitman 1/hitman1_hold.png");
+        loadTexture(renderer, "hitman_stand", "topdown/Hitman 1/hitman1_stand.png");
+
+        loadTexture(renderer, "soldier_gun", "topdown/Soldier 1/soldier1_gun.png");
+        loadTexture(renderer, "soldier_machine", "topdown/Soldier 1/soldier1_machine.png");
+        loadTexture(renderer, "soldier_hold", "topdown/Soldier 1/soldier1_hold.png");
+        loadTexture(renderer, "soldier_reload", "topdown/Soldier 1/soldier1_reload.png");
+        loadTexture(renderer, "soldier_stand", "topdown/Soldier 1/soldier1_stand.png");
+
+        loadTexture(renderer, "robot_gun", "topdown/Robot 1/robot1_gun.png");
+        loadTexture(renderer, "manblue_gun", "topdown/Man Blue/manBlue_gun.png");
+        loadTexture(renderer, "survivor_gun", "topdown/Survivor 1/survivor1_gun.png");
+
+        loadTexture(renderer, "player", "topdown/Hitman 1/hitman1_silencer.png");
+        loadTexture(renderer, "guard", "topdown/Soldier 1/soldier1_gun.png");
+
+        // Kenney top-down tiles
+        const char* tileIds[] = {
+            "01", "02", "03", "04", "05", "06", "07", "08",
+            "09", "10", "11", "12", "13", "14", "15", "16",
+            "19", "20", "42", "43", "44", "45", "46", "47",
+            "129", "130", "133", "156", "157",
+            "183", "235", "237", "238", "239", "268", "295", "320", "350",
+            "500", "520"
+        };
+        for (const char* id : tileIds) {
+            const std::string key = std::string("tile_") + id;
+            loadTexture(renderer, key, "topdown/Tiles/" + key + ".png");
+        }
+
+        // Legacy/prop sprites
+        loadTexture(renderer, "floor", "topdown/Tiles/tile_07.png");
         loadTexture(renderer, "wall", "sprites/wall.png");
-        loadTexture(renderer, "player", "sprites/player.png");
-        loadTexture(renderer, "guard", "sprites/guard.png");
         loadTexture(renderer, "door_locked", "sprites/door_locked.png");
         loadTexture(renderer, "terminal", "sprites/terminal.png");
         loadTexture(renderer, "alarm", "sprites/alarm.png");
@@ -39,7 +82,7 @@ void AssetManager::init(SDL_Renderer* renderer) {
         loadTexture(renderer, "pickup_hp", "sprites/pickup_hp.png");
         loadTexture(renderer, "pickup_ammo", "sprites/pickup_ammo.png");
         loadTexture(renderer, "extraction", "sprites/extraction.png");
-        loadTexture(renderer, "crate", "sprites/crate.png");
+        loadTexture(renderer, "crate", "topdown/Tiles/tile_129.png");
         loadTexture(renderer, "barrel", "sprites/barrel.png");
         loadTexture(renderer, "barrel_explosive", "sprites/barrel_explosive.png");
         loadTexture(renderer, "desk", "sprites/desk.png");
@@ -52,7 +95,7 @@ void AssetManager::init(SDL_Renderer* renderer) {
         loadTexture(renderer, "portrait_guard", "sprites/portrait_guard.png");
         loadTexture(renderer, "portrait_kaelen", "sprites/portrait_kaelen.png");
     } else {
-        std::cerr << "Warning: IMG_Init failed (" << IMG_GetError() << "), using fallback shapes.\n";
+        std::cerr << "ERROR: IMG_Init failed (" << IMG_GetError() << ").\n";
     }
 
     if (SDL_InitSubSystem(SDL_INIT_AUDIO) == 0 &&
@@ -82,6 +125,8 @@ void AssetManager::init(SDL_Renderer* renderer) {
 
 void AssetManager::shutdown() {
     textures_.clear();
+    missingTex_.reset();
+    warnedMissing_.clear();
     sfx_.clear();
     music_.reset();
     if (audioReady_) {
@@ -98,9 +143,16 @@ void AssetManager::shutdown() {
 void AssetManager::loadTexture(SDL_Renderer* renderer, const std::string& name, const std::string& relPath) {
     if (renderer == nullptr) return;
     const std::string path = resolveAssetPath(relPath);
+    if (!std::filesystem::exists(path)) {
+        std::cerr << "ERROR: Missing asset file for '" << name << "': " << path << "\n";
+        return;
+    }
     TexturePtr tex(IMG_LoadTexture(renderer, path.c_str()));
     if (tex) {
         textures_[name] = std::move(tex);
+    } else {
+        std::cerr << "ERROR: Failed to load texture '" << name << "' from " << path
+                  << " (" << IMG_GetError() << ")\n";
     }
 }
 
@@ -109,12 +161,21 @@ void AssetManager::loadSfx(const std::string& name, const std::string& relPath) 
     ChunkPtr chunk(Mix_LoadWAV(path.c_str()));
     if (chunk) {
         sfx_[name] = std::move(chunk);
+    } else {
+        std::cerr << "ERROR: Failed to load SFX '" << name << "' from " << path
+                  << " (" << Mix_GetError() << ")\n";
     }
 }
 
 SDL_Texture* AssetManager::texture(const std::string& name) const {
     const auto it = textures_.find(name);
-    return (it != textures_.end()) ? it->second.get() : nullptr;
+    if (it != textures_.end()) {
+        return it->second.get();
+    }
+    if (warnedMissing_.insert(name).second) {
+        std::cerr << "ERROR: Missing texture lookup '" << name << "' - returning magenta fallback.\n";
+    }
+    return missingTex_.get();
 }
 
 void AssetManager::playSfx(const std::string& name) const {

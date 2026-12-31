@@ -1240,28 +1240,17 @@ void Game::renderFrame() {
         const SDL_Color col = guard.hitFlashActive()
                                   ? SDL_Color{255, 255, 255, 255}
                                   : colorForAlertState(guard.alertState());
+        const int drawSize = static_cast<int>(std::lround(std::max(gr.w, gr.h) * 1.45f));
         SDL_Rect guardDraw{
-            static_cast<int>(std::lround(gr.x - camX)),
-            static_cast<int>(std::lround(gr.y - camY)),
-            static_cast<int>(std::lround(gr.w)),
-            static_cast<int>(std::lround(gr.h))
+            static_cast<int>(std::lround(gr.x + gr.w * 0.5f - camX)) - drawSize / 2,
+            static_cast<int>(std::lround(gr.y + gr.h * 0.5f - camY)) - drawSize / 2,
+            drawSize,
+            drawSize
         };
         if (guardTex != nullptr) {
             SDL_SetTextureColorMod(guardTex, col.r, col.g, col.b);
             const double angleDeg = static_cast<double>(guard.facingRad()) * (180.0 / 3.141592653589793);
             SDL_RenderCopyEx(renderer_.get(), guardTex, nullptr, &guardDraw, angleDeg, nullptr, SDL_FLIP_NONE);
-        } else {
-            SDL_SetRenderDrawColor(renderer_.get(), col.r, col.g, col.b, 255);
-            SDL_RenderFillRect(renderer_.get(), &guardDraw);
-            const Vec2 gc = guard.center();
-            const float sx = gc.x - camX;
-            const float sy = gc.y - camY;
-            SDL_SetRenderDrawColor(renderer_.get(), 255, 255, 255, 220);
-            SDL_RenderDrawLineF(renderer_.get(),
-                                sx,
-                                sy,
-                                sx + std::cos(guard.facingRad()) * 18.0f,
-                                sy + std::sin(guard.facingRad()) * 18.0f);
         }
 
         if (guard.isShielded()) {
@@ -1304,11 +1293,12 @@ void Game::renderFrame() {
     const int bobY = (walkSpeed > 20.0f) ? static_cast<int>(std::lround(std::sin(animClock_ * 14.0f) * 2.0f)) : 0;
     const int recoilX = static_cast<int>(std::lround(-aimDir_.x * playerRecoil_));
     const int recoilY = static_cast<int>(std::lround(-aimDir_.y * playerRecoil_));
+    const int pDrawSize = static_cast<int>(std::lround(std::max(playerRect_.w, playerRect_.h) * 1.45f));
     SDL_Rect playerDraw{
-        static_cast<int>(std::lround(playerRect_.x - camX)) + recoilX,
-        static_cast<int>(std::lround(playerRect_.y - camY)) + bobY + recoilY,
-        static_cast<int>(std::lround(playerRect_.w)),
-        static_cast<int>(std::lround(playerRect_.h))
+        static_cast<int>(std::lround(playerRect_.x + playerRect_.w * 0.5f - camX)) - pDrawSize / 2 + recoilX,
+        static_cast<int>(std::lround(playerRect_.y + playerRect_.h * 0.5f - camY)) - pDrawSize / 2 + bobY + recoilY,
+        pDrawSize,
+        pDrawSize
     };
     if (SDL_Texture* playerTex = assets_.texture("player")) {
         if (pStats.hitFlashTimer > 0.0f) {
@@ -1320,13 +1310,6 @@ void Game::renderFrame() {
                                          static_cast<double>(aimDir_.x)) *
                               (180.0 / 3.141592653589793);
         SDL_RenderCopyEx(renderer_.get(), playerTex, nullptr, &playerDraw, aimDeg, nullptr, SDL_FLIP_NONE);
-    } else {
-        if (pStats.hitFlashTimer > 0.0f) {
-            SDL_SetRenderDrawColor(renderer_.get(), 255, 90, 90, 255);
-        } else {
-            SDL_SetRenderDrawColor(renderer_.get(), 64, 214, 152, 255);
-        }
-        SDL_RenderFillRect(renderer_.get(), &playerDraw);
     }
 
     const float px = playerRect_.x + playerRect_.w * 0.5f - camX;

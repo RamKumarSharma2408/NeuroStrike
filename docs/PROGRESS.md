@@ -21,3 +21,13 @@
 - [x] Warm radial flickering lamps against cold shadows, rain/dust weather, footprints, shell casings, critters
 - [x] Code-driven walk bob & firing recoil, named guards with idle habits, 62 subtitled dialogue lines (`data/dialogue/lines.json`) + `assets/voice/<character>/<event>_<n>.ogg` loader
 - [x] Before/after screenshot comparison & refinement (radial lamp glow + dialogue reveal)
+
+
+## Overhaul Gates (Hunter Assassin Spirit)
+- [x] Gate 0: Root cause in `docs/DECISIONS.md`, magenta missing-asset fallback + `ERROR:` logging, assets copied next to executable, `BUILD V2.2 - OVERHAUL` on main menu, Kenney Hitman & Soldier sprites verified in `docs/shots/level1.bmp`
+- [ ] Gate 1: Layered renderer, camera zoom/look-ahead, drop shadows, render-target night darkness lightmap with additive lights, soft wall-clipped flashlight cones, canopy fade
+- [ ] Gate 2: Hand-designed layered JSON maps (Level 1 first, then Levels 2-5), full-map screenshots + reachability tests
+- [ ] Gate 3: Code-driven character animations (striding legs, bob/sway, turning, recoil, reload, slash arc, lunge, hit flash, death fall + stain, footprints, guard chat/`?`/`!`, tracers/casings/sparks) + 8-frame strips
+- [ ] Gate 4: Hunter Assassin feel (click/tap A* move + WASD, close auto takedown, shoot delay, health bars, gems/coins, skins/knives, stars, quick restart, traps, bushes, noise, barrels, puzzle doors)
+- [ ] Gate 5: Surface footsteps, positional SFX, ambient night loop, voice lines + subtitles, UI SFX, hit-stop, smoke particles, intro fly-over, animated victory stars, volume controls
+- [ ] Gate 6: `--screenshot` & `--autoplay` 3+ visual polish rounds vs `docs/target_look.png`, 60 FPS with 30 guards, all tests passing, standalone `dist/` build

@@ -114,6 +114,14 @@ target_link_libraries(neurostrike PRIVATE
     SDL2_mixer::SDL2_mixer
 )
 
+add_custom_command(TARGET neurostrike POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:neurostrike>/assets"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/data" "$<TARGET_FILE_DIR:neurostrike>/data"
+    COMMENT "Copying assets and data next to neurostrike executable"
+)
+
 # Unit tests
 enable_testing()
 add_executable(neurostrike_tests
