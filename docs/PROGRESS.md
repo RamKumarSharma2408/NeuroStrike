@@ -30,4 +30,4 @@
 - [x] Gate 3: Code-driven character animations (striding legs, bob/sway, turning, recoil, reload, slash arc, lunge, hit flash, death fall + stain, footprints, guard chat/`?`/`!`, tracers/casings/sparks) + 8-frame strips
 - [x] Gate 4: Hunter Assassin feel (click/tap A* move + WASD, close auto takedown, shoot delay, health bars, gems/coins, skins/knives, stars, quick restart, traps, bushes, noise, barrels, puzzle doors)
 - [x] Gate 5: Surface footsteps, positional SFX, ambient night loop, voice lines + subtitles, UI SFX, hit-stop, smoke particles, intro fly-over, animated victory stars, volume controls
-- [ ] Gate 6: `--screenshot` & `--autoplay` 3+ visual polish rounds vs `docs/target_look.png`, 60 FPS with 30 guards, all tests passing, standalone `dist/` build
+- [x] Gate 6: `--screenshot` & `--autoplay` 3+ visual polish rounds vs `docs/target_look.png`, 60 FPS with 30 guards (512 FPS Release / 455 FPS dist), all 6/6 tests passing, standalone `dist/` build

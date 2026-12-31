@@ -76,6 +76,7 @@ public:
     bool init(const std::string& levelPath, std::string& outError);
     void run();
     bool captureScreenshots(const std::string& outDir, std::string& outError);
+    bool runAutoplay(bool benchmark30, std::string& outError);
 
 private:
     bool loadLevel(int levelNum, std::string& outError);

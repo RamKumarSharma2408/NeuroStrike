@@ -5,7 +5,7 @@
   "tileSize": 48,
   "weather": "rain",
   "briefing": "INFILTRATE THE PERIMETER COMPOUND. HACK THE COMMS TERMINAL AND ALARM PANEL, THEN REACH THE SE MOTORPOOL EXTRACTION.",
-  "tutorialText": "WASD: MOVE | SHIFT: SNEAK | F: TAKEDOWN | E: HACK | LMB: SHOOT | Q/RMB: DECOY",
+  "tutorialText": "WASD/RMB: MOVE | LMB: SHOOT | Q: DECOY | E: HACK | R: RESTART",
   "playerSpawn": {
     "x": 2,
     "y": 11

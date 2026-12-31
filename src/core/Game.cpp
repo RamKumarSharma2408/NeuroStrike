@@ -9,6 +9,7 @@
 #include <array>
 #include <cmath>
 #include <filesystem>
+#include <iostream>
 
 namespace neurostrike {
 
@@ -30,7 +31,10 @@ std::string resolveDataPath(const std::string& requested, const std::string& sub
 SDL_Color colorForAlertState(AlertState state) {
     switch (state) {
         case AlertState::Idle:
-            return SDL_Color{70, 195, 235, 255};
+            if (state == AlertState::Idle) {
+        return SDL_Color{210, 232, 242, 255};
+    }
+    return SDL_Color{185, 220, 235, 255};
         case AlertState::Suspicious:
             return SDL_Color{245, 210, 60, 255};
         case AlertState::Alert:
@@ -38,7 +42,10 @@ SDL_Color colorForAlertState(AlertState state) {
         case AlertState::Combat:
             return SDL_Color{235, 60, 60, 255};
     }
-    return SDL_Color{70, 195, 235, 255};
+    if (state == AlertState::Idle) {
+        return SDL_Color{210, 232, 242, 255};
+    }
+    return SDL_Color{185, 220, 235, 255};
 }
 
 void drawCircleOutline(SDL_Renderer* renderer, float cx, float cy, float radius, int segments) {
@@ -720,6 +727,58 @@ bool Game::captureScreenshots(const std::string& outDir, std::string& outError) 
 
     if (!captureAnimationStrips(outDir, outError)) {
         return false;
+    }
+
+    assets_.shutdown();
+    lightMap_.reset();
+    renderer_.reset();
+    window_.reset();
+    if (sdlInitialized_) {
+        SDL_Quit();
+        sdlInitialized_ = false;
+    }
+    return true;
+}
+
+bool Game::runAutoplay(bool benchmark30, std::string& outError) {
+    const int startLvl = 1;
+    const int endLvl = benchmark30 ? 1 : maxLevels_;
+    const int framesPerLvl = benchmark30 ? 120 : 90;
+
+    for (int lvl = startLvl; lvl <= endLvl; ++lvl) {
+        if (!loadLevel(lvl, outError)) {
+            return false;
+        }
+        stateManager_.setScreen(ScreenMode::Playing);
+        introFlyTimer_ = 0.0f;
+
+        if (benchmark30) {
+            while (guards_.size() < 30) {
+                Guard g = guards_[guards_.size() % tileMap_.guardSpawns().size()];
+                guards_.push_back(g);
+            }
+        }
+
+        const Uint64 t0 = SDL_GetPerformanceCounter();
+        const double freq = static_cast<double>(SDL_GetPerformanceFrequency());
+        for (int f = 0; f < framesPerLvl; ++f) {
+            // Simulate click-move toward first unsolved objective
+            if (f == 10 && !interactables_.empty()) {
+                const float ts = static_cast<float>(tileMap_.tileSize());
+                const Vec2 pc{playerRect_.x + playerRect_.w * 0.5f, playerRect_.y + playerRect_.h * 0.5f};
+                const Vec2 target{(static_cast<float>(interactables_[0].def.tileX) + 0.5f) * ts,
+                                  (static_cast<float>(interactables_[0].def.tileY) + 0.5f) * ts};
+                const NS_TileGrid grid = tileMap_.gridView();
+                clickPath_ = Pathfinder::findPath(grid, pc, target);
+                hasClickTarget_ = !clickPath_.empty();
+            }
+            update(1.0f / 60.0f);
+            renderFrame();
+        }
+        const double elapsedSec = static_cast<double>(SDL_GetPerformanceCounter() - t0) / freq;
+        const double fps = static_cast<double>(framesPerLvl) / std::max(1e-6, elapsedSec);
+        std::cout << "Autoplay Level " << lvl << " (" << guards_.size() << " guards): "
+                  << framesPerLvl << " frames in " << elapsedSec << "s (" << fps << " FPS)\n";
     }
 
     assets_.shutdown();
@@ -1779,10 +1838,10 @@ void Game::renderFrame() {
     }
     for (const auto& guard : guards_) {
         const NS_RectF gr = guard.rect();
-        drawSoftShadow(renderer_.get(), shadowTex, gr.x, gr.y, gr.w, gr.h, camX, camY, zoom, 145);
+        drawSoftShadow(renderer_.get(), shadowTex, gr.x, gr.y, gr.w, gr.h, camX, camY, zoom, 170);
     }
     drawSoftShadow(renderer_.get(), shadowTex,
-                   playerRect_.x, playerRect_.y, playerRect_.w, playerRect_.h, camX, camY, zoom, 150);
+                   playerRect_.x, playerRect_.y, playerRect_.w, playerRect_.h, camX, camY, zoom, 175);
 
     // LAYER 4: Walls, Rocks, Bushes & Props
     for (int ty = startTy; ty <= endTy; ++ty) {
@@ -1798,7 +1857,14 @@ void Game::renderFrame() {
                     static_cast<float>(tx * ts), static_cast<float>(ty * ts),
                     static_cast<float>(ts), static_cast<float>(ts), camX, camY, zoom);
                 SDL_Texture* wTex = (wid > 0) ? tileTexById(wid) : wallTex;
-                SDL_RenderCopy(renderer_.get(), wTex, nullptr, &tileRect);
+                // Flip wall strip if adjacent walkable floor is on the opposite side for seamless corners
+                SDL_RendererFlip flip = SDL_FLIP_NONE;
+                if (wid == 500 && tx > 0 && tileMap_.tileAt(tx - 1, ty) != 1 && tileMap_.tileAt(tx + 1, ty) == 1) {
+                    flip = SDL_FLIP_HORIZONTAL;
+                } else if (wid == 520 && ty > 0 && tileMap_.tileAt(tx, ty - 1) != 1 && tileMap_.tileAt(tx, ty + 1) == 1) {
+                    flip = SDL_FLIP_VERTICAL;
+                }
+                SDL_RenderCopyEx(renderer_.get(), wTex, nullptr, &tileRect, 0.0, nullptr, flip);
             }
         }
     }
@@ -2362,7 +2428,7 @@ void Game::renderVisionCone(const Guard& guard, float camX, float camY, float zo
                         pts.data());
 
     const SDL_Color col = colorForAlertState(guard.alertState());
-    const SDL_Color originCol{col.r, col.g, col.b, 85};
+    const SDL_Color originCol{col.r, col.g, col.b, 55};
     const SDL_Color tipCol{col.r, col.g, col.b, 0};
 
     std::array<SDL_Vertex, (kRayCount - 1) * 3> verts{};
@@ -2383,7 +2449,7 @@ void Game::renderLightMap(float camX, float camY, float zoom) {
 
     SDL_SetRenderTarget(renderer_.get(), lightMap_.get());
     SDL_SetRenderDrawBlendMode(renderer_.get(), SDL_BLENDMODE_NONE);
-    SDL_SetRenderDrawColor(renderer_.get(), 82, 95, 130, 255);
+    SDL_SetRenderDrawColor(renderer_.get(), 64, 76, 110, 255);
     SDL_RenderClear(renderer_.get());
 
     SDL_Texture* softLight = assets_.texture("soft_light");
@@ -2393,8 +2459,8 @@ void Game::renderLightMap(float camX, float camY, float zoom) {
         // Player personal visibility halo
         const float pcx = playerRect_.x + playerRect_.w * 0.5f;
         const float pcy = playerRect_.y + playerRect_.h * 0.5f;
-        SDL_SetTextureColorMod(softLight, 115, 130, 165);
-        SDL_SetTextureAlphaMod(softLight, 200);
+        SDL_SetTextureColorMod(softLight, 150, 142, 128);
+        SDL_SetTextureAlphaMod(softLight, 195);
         const SDL_Rect pr = worldToScreenRect(pcx - 160.0f, pcy - 160.0f, 320.0f, 320.0f, camX, camY, zoom);
         SDL_RenderCopy(renderer_.get(), softLight, nullptr, &pr);
 

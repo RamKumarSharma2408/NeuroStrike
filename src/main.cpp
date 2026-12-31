@@ -5,10 +5,16 @@
 
 int main(int argc, char* argv[]) {
     std::string screenshotDir;
-    for (int i = 1; i + 1 < argc; ++i) {
-        if (std::string(argv[i]) == "--screenshots") {
-            screenshotDir = argv[i + 1];
-            break;
+    bool autoplay = false;
+    bool benchmark30 = false;
+    for (int i = 1; i < argc; ++i) {
+        const std::string arg = argv[i];
+        if ((arg == "--screenshots" || arg == "--screenshot") && i + 1 < argc) {
+            screenshotDir = argv[++i];
+        } else if (arg == "--autoplay") {
+            autoplay = true;
+        } else if (arg == "--benchmark30") {
+            benchmark30 = true;
         }
     }
 
@@ -22,6 +28,13 @@ int main(int argc, char* argv[]) {
     if (!screenshotDir.empty()) {
         if (!game.captureScreenshots(screenshotDir, error)) {
             std::cerr << "Screenshot error: " << error << '\n';
+            return 1;
+        }
+        return 0;
+    }
+    if (autoplay || benchmark30) {
+        if (!game.runAutoplay(benchmark30, error)) {
+            std::cerr << "Autoplay error: " << error << '\n';
             return 1;
         }
         return 0;
