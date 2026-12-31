@@ -438,11 +438,26 @@ bool Game::captureScreenshots(const std::string& outDir, std::string& outError) 
         }
         stateManager_.setScreen(ScreenMode::Playing);
         dialogue_.update(2.0f);
+        camera_.setZoom(1.25f);
         renderFrame();
         if (!saveCurrentRenderBmp(outDir + "/level" + std::to_string(lvl) + ".bmp")) {
             outError = "Failed to save level" + std::to_string(lvl) + ".bmp";
             return false;
         }
+
+        // Full-map overview screenshot for Gate 2 verification
+        const float worldW = static_cast<float>(tileMap_.width() * tileMap_.tileSize());
+        const float worldH = static_cast<float>(tileMap_.height() * tileMap_.tileSize());
+        const float fitZoom = std::min(static_cast<float>(camera_.viewWidth()) / std::max(1.0f, worldW),
+                                       static_cast<float>(camera_.viewHeight()) / std::max(1.0f, worldH));
+        camera_.setZoom(fitZoom);
+        camera_.follow(worldW * 0.5f, worldH * 0.5f, static_cast<int>(worldW), static_cast<int>(worldH));
+        renderFrame();
+        if (!saveCurrentRenderBmp(outDir + "/level" + std::to_string(lvl) + "_full.bmp")) {
+            outError = "Failed to save level" + std::to_string(lvl) + "_full.bmp";
+            return false;
+        }
+        camera_.setZoom(1.25f);
     }
 
     assets_.shutdown();
@@ -1190,23 +1205,31 @@ void Game::renderFrame() {
     const int endTy = std::min(tileMap_.height() - 1,
                                static_cast<int>(std::floor((camY + viewWorldH) / static_cast<float>(ts))));
 
-    SDL_Texture* floorTex = assets_.texture("floor");
     SDL_Texture* wallTex = assets_.texture("wall");
     SDL_Texture* shadowTex = assets_.texture("soft_shadow");
     SDL_Texture* softLightTex = assets_.texture("soft_light");
 
-    // LAYER 1: Ground
+    auto tileTexById = [&](int id) -> SDL_Texture* {
+        if (id <= 0) return nullptr;
+        char buf[16];
+        std::snprintf(buf, sizeof(buf), "tile_%02d", id);
+        return assets_.texture(buf);
+    };
+
+    // LAYER 1: Ground (grass, soil, stone, sand, water, wood)
     for (int ty = startTy; ty <= endTy; ++ty) {
         for (int tx = startTx; tx <= endTx; ++tx) {
             const SDL_Rect tileRect = worldToScreenRect(
                 static_cast<float>(tx * ts), static_cast<float>(ty * ts),
                 static_cast<float>(ts), static_cast<float>(ts), camX, camY, zoom);
-            if (tileMap_.tileAt(tx, ty) != 1) {
-                SDL_RenderCopy(renderer_.get(), floorTex, nullptr, &tileRect);
-                if (tileMap_.tileAt(tx, ty) == 2) {
-                    SDL_SetRenderDrawColor(renderer_.get(), 8, 12, 24, 130);
-                    SDL_RenderFillRect(renderer_.get(), &tileRect);
-                }
+            const int gid = tileMap_.groundTileAt(tx, ty);
+            SDL_Texture* gTex = tileTexById(gid);
+            if (gTex != nullptr) {
+                SDL_RenderCopy(renderer_.get(), gTex, nullptr, &tileRect);
+            }
+            if (tileMap_.tileAt(tx, ty) == 2) {
+                SDL_SetRenderDrawColor(renderer_.get(), 8, 12, 24, 130);
+                SDL_RenderFillRect(renderer_.get(), &tileRect);
             }
         }
     }
@@ -1237,6 +1260,25 @@ void Game::renderFrame() {
                            p.rect.x, p.rect.y, p.rect.w, p.rect.h, camX, camY, zoom, 110);
         }
     }
+    for (const auto& rock : tileMap_.rockDefs()) {
+        const float sz = static_cast<float>(ts) * rock.scale;
+        drawSoftShadow(renderer_.get(), shadowTex,
+                       rock.tileX * static_cast<float>(ts), rock.tileY * static_cast<float>(ts),
+                       sz, sz, camX, camY, zoom, 130);
+    }
+    for (const auto& bush : tileMap_.bushDefs()) {
+        const float sz = static_cast<float>(ts) * bush.scale;
+        drawSoftShadow(renderer_.get(), shadowTex,
+                       bush.tileX * static_cast<float>(ts), bush.tileY * static_cast<float>(ts),
+                       sz, sz, camX, camY, zoom, 120);
+    }
+    for (const auto& tree : tileMap_.treeDefs()) {
+        const float sz = static_cast<float>(ts) * tree.scale;
+        const float cx = (tree.tileX + 0.5f) * static_cast<float>(ts);
+        const float cy = (tree.tileY + 0.5f) * static_cast<float>(ts);
+        drawSoftShadow(renderer_.get(), shadowTex,
+                       cx - sz * 0.45f, cy - sz * 0.45f, sz * 0.9f, sz * 0.9f, camX, camY, zoom, 145);
+    }
     for (const auto& guard : guards_) {
         const NS_RectF gr = guard.rect();
         drawSoftShadow(renderer_.get(), shadowTex, gr.x, gr.y, gr.w, gr.h, camX, camY, zoom, 145);
@@ -1244,16 +1286,38 @@ void Game::renderFrame() {
     drawSoftShadow(renderer_.get(), shadowTex,
                    playerRect_.x, playerRect_.y, playerRect_.w, playerRect_.h, camX, camY, zoom, 150);
 
-    // LAYER 4: Walls & Props
+    // LAYER 4: Walls, Rocks, Bushes & Props
     for (int ty = startTy; ty <= endTy; ++ty) {
         for (int tx = startTx; tx <= endTx; ++tx) {
-            if (tileMap_.tileAt(tx, ty) == 1) {
+            const int wid = tileMap_.wallTileAt(tx, ty);
+            if (tileMap_.tileAt(tx, ty) == 1 && wid >= 0) {
+                // If ground is water (19/20) and wid == 0, don't cover water with a solid wall block
+                const int gid = tileMap_.groundTileAt(tx, ty);
+                if (wid == 0 && (gid == 19 || gid == 20)) {
+                    continue;
+                }
                 const SDL_Rect tileRect = worldToScreenRect(
                     static_cast<float>(tx * ts), static_cast<float>(ty * ts),
                     static_cast<float>(ts), static_cast<float>(ts), camX, camY, zoom);
-                SDL_RenderCopy(renderer_.get(), wallTex, nullptr, &tileRect);
+                SDL_Texture* wTex = (wid > 0) ? tileTexById(wid) : wallTex;
+                SDL_RenderCopy(renderer_.get(), wTex, nullptr, &tileRect);
             }
         }
+    }
+    for (const auto& rock : tileMap_.rockDefs()) {
+        const float sz = static_cast<float>(ts) * rock.scale;
+        const SDL_Rect rr = worldToScreenRect(
+            rock.tileX * static_cast<float>(ts), rock.tileY * static_cast<float>(ts),
+            sz, sz, camX, camY, zoom);
+        SDL_RenderCopy(renderer_.get(), tileTexById(rock.tileId), nullptr, &rr);
+    }
+    SDL_Texture* bushTex = assets_.texture("tile_235");
+    for (const auto& bush : tileMap_.bushDefs()) {
+        const float sz = static_cast<float>(ts) * bush.scale;
+        const float cx = (bush.tileX + 0.5f) * static_cast<float>(ts);
+        const float cy = (bush.tileY + 0.5f) * static_cast<float>(ts);
+        const SDL_Rect br = worldToScreenRect(cx - sz * 0.5f, cy - sz * 0.5f, sz, sz, camX, camY, zoom);
+        SDL_RenderCopy(renderer_.get(), bushTex, nullptr, &br);
     }
     renderPropsAndLamps(camX, camY, zoom);
     renderInteractables(camX, camY, zoom);
@@ -1393,9 +1457,43 @@ void Game::renderFrame() {
     }
 
     // LAYER 6: Roofs & Tree Canopies (fade when player is under them)
+    SDL_Texture* canopyTex = assets_.texture("tile_183");
+    const float playerWorldCx = playerRect_.x + playerRect_.w * 0.5f;
+    const float playerWorldCy = playerRect_.y + playerRect_.h * 0.5f;
+    for (const auto& tree : tileMap_.treeDefs()) {
+        const float sz = static_cast<float>(ts) * tree.scale;
+        const float cx = (tree.tileX + 0.5f) * static_cast<float>(ts);
+        const float cy = (tree.tileY + 0.5f) * static_cast<float>(ts);
+        const float dx = playerWorldCx - cx;
+        const float dy = playerWorldCy - cy;
+        const bool underCanopy = (dx * dx + dy * dy) <= (sz * 0.45f) * (sz * 0.45f);
+        SDL_SetTextureAlphaMod(canopyTex, underCanopy ? 90 : 255);
+        const SDL_Rect tr = worldToScreenRect(cx - sz * 0.5f, cy - sz * 0.5f, sz, sz, camX, camY, zoom);
+        SDL_RenderCopyEx(renderer_.get(), canopyTex, nullptr, &tr, tree.rotDeg, nullptr, SDL_FLIP_NONE);
+    }
+    SDL_SetTextureAlphaMod(canopyTex, 255);
 
     // LAYER 7: Lighting (render-target night darkness + additive lights + soft raycasted cones)
     renderLightMap(camX, camY, zoom);
+    for (const auto& rock : tileMap_.rockDefs()) {
+        const float sz = static_cast<float>(ts) * rock.scale;
+        drawSoftShadow(renderer_.get(), shadowTex,
+                       rock.tileX * static_cast<float>(ts), rock.tileY * static_cast<float>(ts),
+                       sz, sz, camX, camY, zoom, 130);
+    }
+    for (const auto& bush : tileMap_.bushDefs()) {
+        const float sz = static_cast<float>(ts) * bush.scale;
+        drawSoftShadow(renderer_.get(), shadowTex,
+                       bush.tileX * static_cast<float>(ts), bush.tileY * static_cast<float>(ts),
+                       sz, sz, camX, camY, zoom, 120);
+    }
+    for (const auto& tree : tileMap_.treeDefs()) {
+        const float sz = static_cast<float>(ts) * tree.scale;
+        const float cx = (tree.tileX + 0.5f) * static_cast<float>(ts);
+        const float cy = (tree.tileY + 0.5f) * static_cast<float>(ts);
+        drawSoftShadow(renderer_.get(), shadowTex,
+                       cx - sz * 0.45f, cy - sz * 0.45f, sz * 0.9f, sz * 0.9f, camX, camY, zoom, 145);
+    }
     for (const auto& guard : guards_) {
         renderVisionCone(guard, camX, camY, zoom);
     }

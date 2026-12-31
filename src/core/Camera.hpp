@@ -14,11 +14,13 @@ public:
     Camera(int viewW, int viewH) : viewW_(viewW), viewH_(viewH) {}
 
     void follow(float targetX, float targetY, int worldW, int worldH) {
-        const float maxCamX = static_cast<float>(std::max(0, worldW - viewW_));
-        const float maxCamY = static_cast<float>(std::max(0, worldH - viewH_));
+        const float effW = static_cast<float>(viewW_) / zoom_;
+        const float effH = static_cast<float>(viewH_) / zoom_;
+        const float maxCamX = std::max(0.0f, static_cast<float>(worldW) - effW);
+        const float maxCamY = std::max(0.0f, static_cast<float>(worldH) - effH);
 
-        x_ = std::clamp(targetX - static_cast<float>(viewW_) * 0.5f, 0.0f, maxCamX);
-        y_ = std::clamp(targetY - static_cast<float>(viewH_) * 0.5f, 0.0f, maxCamY);
+        x_ = std::clamp(targetX - effW * 0.5f, 0.0f, maxCamX);
+        y_ = std::clamp(targetY - effH * 0.5f, 0.0f, maxCamY);
     }
 
     void followSmooth(float targetX, float targetY, int worldW, int worldH, float dt, float stiffness = 10.0f) {

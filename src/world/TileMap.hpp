@@ -52,6 +52,26 @@ struct LaserGridDef {
     float onDuration = 2.0f;
 };
 
+struct TreeDef {
+    float tileX = 1.0f;
+    float tileY = 1.0f;
+    float scale = 1.85f;
+    float rotDeg = 0.0f;
+};
+
+struct BushDef {
+    float tileX = 1.0f;
+    float tileY = 1.0f;
+    float scale = 1.1f;
+};
+
+struct RockDef {
+    float tileX = 1.0f;
+    float tileY = 1.0f;
+    int tileId = 237;
+    float scale = 1.0f;
+};
+
 /**
  * Loads and stores a 2D tile-based level, guard patrols, combat tuning, pickups, and interactables.
  */
@@ -78,9 +98,14 @@ public:
     const std::vector<LaserGridDef>& laserDefs() const { return lasers_; }
     const std::vector<PropDef>& propDefs() const { return props_; }
     const std::vector<LampDef>& lampDefs() const { return lamps_; }
+    const std::vector<TreeDef>& treeDefs() const { return trees_; }
+    const std::vector<BushDef>& bushDefs() const { return bushes_; }
+    const std::vector<RockDef>& rockDefs() const { return rocks_; }
     bool isOutdoorRain() const { return outdoorRain_; }
 
     int tileAt(int tx, int ty) const;
+    int groundTileAt(int tx, int ty) const;
+    int wallTileAt(int tx, int ty) const;
     void setTileAt(int tx, int ty, int value);
     NS_TileGrid gridView() const;
 
@@ -96,6 +121,8 @@ private:
     std::string tutorialText_;
     std::string briefingText_;
     std::vector<int> tiles_;
+    std::vector<int> groundTiles_;
+    std::vector<int> wallTiles_;
     std::vector<GuardSpawnDef> guardSpawns_;
     CombatConfig combatConfig_;
     std::vector<PickupDef> pickupDefs_;
@@ -105,6 +132,9 @@ private:
     std::vector<LaserGridDef> lasers_;
     std::vector<PropDef> props_;
     std::vector<LampDef> lamps_;
+    std::vector<TreeDef> trees_;
+    std::vector<BushDef> bushes_;
+    std::vector<RockDef> rocks_;
     bool outdoorRain_ = false;
 };
 

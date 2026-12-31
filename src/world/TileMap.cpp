@@ -59,6 +59,30 @@ bool TileMap::loadFromFile(const std::string& path, std::string& outError) {
     tileSize_ = tileSize;
     tiles_ = std::move(parsedTiles);
 
+    groundTiles_.assign(static_cast<size_t>(width_) * static_cast<size_t>(height_), 7);
+    if (root.contains("groundTiles") && root.at("groundTiles").is_array()) {
+        const auto& gRows = root.at("groundTiles");
+        for (int y = 0; y < std::min(height_, static_cast<int>(gRows.size())); ++y) {
+            if (!gRows[y].is_array()) continue;
+            for (int x = 0; x < std::min(width_, static_cast<int>(gRows[y].size())); ++x) {
+                groundTiles_[static_cast<size_t>(y) * static_cast<size_t>(width_) + static_cast<size_t>(x)] =
+                    gRows[y][x].get<int>();
+            }
+        }
+    }
+
+    wallTiles_.assign(static_cast<size_t>(width_) * static_cast<size_t>(height_), 0);
+    if (root.contains("wallTiles") && root.at("wallTiles").is_array()) {
+        const auto& wRows = root.at("wallTiles");
+        for (int y = 0; y < std::min(height_, static_cast<int>(wRows.size())); ++y) {
+            if (!wRows[y].is_array()) continue;
+            for (int x = 0; x < std::min(width_, static_cast<int>(wRows[y].size())); ++x) {
+                wallTiles_[static_cast<size_t>(y) * static_cast<size_t>(width_) + static_cast<size_t>(x)] =
+                    wRows[y][x].get<int>();
+            }
+        }
+    }
+
     if (root.contains("playerSpawn")) {
         const auto& spawn = root.at("playerSpawn");
         spawnTileX_ = spawn.value("x", 1);
@@ -256,6 +280,41 @@ bool TileMap::loadFromFile(const std::string& path, std::string& outError) {
         }
     }
 
+    trees_.clear();
+    if (root.contains("trees") && root.at("trees").is_array()) {
+        for (const auto& t : root.at("trees")) {
+            TreeDef def;
+            def.tileX = t.value("x", 1.0f);
+            def.tileY = t.value("y", 1.0f);
+            def.scale = t.value("scale", 1.85f);
+            def.rotDeg = t.value("rot", 0.0f);
+            trees_.push_back(def);
+        }
+    }
+
+    bushes_.clear();
+    if (root.contains("bushes") && root.at("bushes").is_array()) {
+        for (const auto& b : root.at("bushes")) {
+            BushDef def;
+            def.tileX = b.value("x", 1.0f);
+            def.tileY = b.value("y", 1.0f);
+            def.scale = b.value("scale", 1.1f);
+            bushes_.push_back(def);
+        }
+    }
+
+    rocks_.clear();
+    if (root.contains("rocks") && root.at("rocks").is_array()) {
+        for (const auto& r : root.at("rocks")) {
+            RockDef def;
+            def.tileX = r.value("x", 1.0f);
+            def.tileY = r.value("y", 1.0f);
+            def.tileId = r.value("tile", 237);
+            def.scale = r.value("scale", 1.0f);
+            rocks_.push_back(def);
+        }
+    }
+
     return true;
 }
 
@@ -264,6 +323,20 @@ int TileMap::tileAt(int tx, int ty) const {
         return 1;
     }
     return tiles_[static_cast<size_t>(ty) * static_cast<size_t>(width_) + static_cast<size_t>(tx)];
+}
+
+int TileMap::groundTileAt(int tx, int ty) const {
+    if (tx < 0 || ty < 0 || tx >= width_ || ty >= height_ || groundTiles_.empty()) {
+        return 7;
+    }
+    return groundTiles_[static_cast<size_t>(ty) * static_cast<size_t>(width_) + static_cast<size_t>(tx)];
+}
+
+int TileMap::wallTileAt(int tx, int ty) const {
+    if (tx < 0 || ty < 0 || tx >= width_ || ty >= height_ || wallTiles_.empty()) {
+        return 0;
+    }
+    return wallTiles_[static_cast<size_t>(ty) * static_cast<size_t>(width_) + static_cast<size_t>(tx)];
 }
 
 void TileMap::setTileAt(int tx, int ty, int value) {
