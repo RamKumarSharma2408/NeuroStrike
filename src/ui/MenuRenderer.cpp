@@ -98,21 +98,30 @@ void MenuRenderer::renderMainMenu(SDL_Renderer* renderer,
 void MenuRenderer::renderPauseMenu(SDL_Renderer* renderer,
                                    int viewW,
                                    int viewH,
-                                   int selectedIdx) {
+                                   int selectedIdx,
+                                   int sfxVolume,
+                                   int musicVolume) {
     SDL_Rect dim{0, 0, viewW, viewH};
     SDL_SetRenderDrawColor(renderer, 8, 10, 14, 190);
     SDL_RenderFillRect(renderer, &dim);
 
     const std::string title = "PAUSED";
     const int titleW = BitmapFont::textWidth(title, 4);
-    BitmapFont::drawText(renderer, title, (viewW - titleW) / 2, viewH / 2 - 165, 4,
+    BitmapFont::drawText(renderer, title, (viewW - titleW) / 2, viewH / 2 - 205, 4,
                          SDL_Color{120, 225, 255, 255});
 
-    const auto rects = buttonRects(4, viewW, viewH);
+    const auto rects = buttonRects(6, viewW, viewH);
     drawButton(renderer, rects[0], "RESUME", selectedIdx == 0, true);
     drawButton(renderer, rects[1], "RESTART LEVEL", selectedIdx == 1, true);
-    drawButton(renderer, rects[2], "MAIN MENU", selectedIdx == 2, true);
-    drawButton(renderer, rects[3], "QUIT", selectedIdx == 3, true);
+    drawButton(renderer, rects[2], "SFX VOL: " + std::to_string(sfxVolume) + "%", selectedIdx == 2, true);
+    drawButton(renderer, rects[3], "MUSIC VOL: " + std::to_string(musicVolume) + "%", selectedIdx == 3, true);
+    drawButton(renderer, rects[4], "MAIN MENU", selectedIdx == 4, true);
+    drawButton(renderer, rects[5], "QUIT", selectedIdx == 5, true);
+
+    const std::string hint = "LEFT/RIGHT OR CLICK TO ADJUST VOLUME";
+    const int hintW = BitmapFont::textWidth(hint, 1);
+    BitmapFont::drawText(renderer, hint, (viewW - hintW) / 2, viewH - 36, 1,
+                         SDL_Color{140, 160, 180, 255});
 }
 
 void MenuRenderer::renderLevelComplete(SDL_Renderer* renderer,

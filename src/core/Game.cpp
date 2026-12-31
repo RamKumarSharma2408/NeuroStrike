@@ -125,6 +125,10 @@ bool Game::init(const std::string& /*levelPath*/, std::string& outError) {
     }
     SDL_SetRenderDrawBlendMode(renderer_.get(), SDL_BLENDMODE_BLEND);
 
+    assets_.init(renderer_.get());
+    assets_.setSfxVolume(saveData_.sfxVolume);
+    assets_.setMusicVolume(saveData_.musicVolume);
+
     stateManager_.setScreen(ScreenMode::MainMenu);
     menuSelection_ = 0;
     running_ = true;
@@ -184,6 +188,7 @@ void Game::resetLevel() {
     }
 
     stateManager_.resetForPlay();
+    wasInCombat_ = false;
     gunshotSoundTimer_ = 0.0f;
     screenShakeTimer_ = 0.0f;
     screenShakeIntensity_ = 0.0f;
@@ -219,16 +224,24 @@ void Game::run() {
     const double freq = static_cast<double>(SDL_GetPerformanceFrequency());
 
     while (running_) {
-        const Uint64 now = SDL_GetPerformanceCounter();
-        float dt = static_cast<float>(static_cast<double>(now - lastCounter) / freq);
-        lastCounter = now;
+        const Uint64 frameStart = SDL_GetPerformanceCounter();
+        float dt = static_cast<float>(static_cast<double>(frameStart - lastCounter) / freq);
+        lastCounter = frameStart;
         dt = std::min(dt, 0.05f);
 
         handleEvents();
         update(dt);
         render();
+
+        // Hold steady 60 FPS even if VSync is disabled on the host driver
+        const double elapsedMs =
+            static_cast<double>(SDL_GetPerformanceCounter() - frameStart) * 1000.0 / freq;
+        if (elapsedMs < 16.0) {
+            SDL_Delay(static_cast<Uint32>(16.0 - elapsedMs));
+        }
     }
 
+    assets_.shutdown();
     renderer_.reset();
     window_.reset();
     if (sdlInitialized_) {
@@ -295,7 +308,7 @@ void Game::handleEvents() {
 void Game::handleMenuEvent(const SDL_Event& event) {
     const ScreenMode screen = stateManager_.screen();
     const int itemCount = (screen == ScreenMode::MainMenu) ? 3
-                          : (screen == ScreenMode::Paused) ? 4
+                          : (screen == ScreenMode::Paused) ? 6
                                                            : 1;
 
     if (event.type == SDL_MOUSEMOTION) {
@@ -317,6 +330,17 @@ void Game::handleMenuEvent(const SDL_Event& event) {
             menuSelection_ = (menuSelection_ + itemCount - 1) % itemCount;
         } else if (sym == SDLK_DOWN || sym == SDLK_s) {
             menuSelection_ = (menuSelection_ + 1) % itemCount;
+        } else if (screen == ScreenMode::Paused && (sym == SDLK_LEFT || sym == SDLK_RIGHT) &&
+                   (menuSelection_ == 2 || menuSelection_ == 3)) {
+            const int delta = (sym == SDLK_RIGHT) ? 10 : -10;
+            if (menuSelection_ == 2) {
+                saveData_.sfxVolume = std::clamp(saveData_.sfxVolume + delta, 0, 100);
+                assets_.setSfxVolume(saveData_.sfxVolume);
+            } else {
+                saveData_.musicVolume = std::clamp(saveData_.musicVolume + delta, 0, 100);
+                assets_.setMusicVolume(saveData_.musicVolume);
+            }
+            SaveManager::save(savePath_, saveData_);
         } else if (sym == SDLK_RETURN || sym == SDLK_SPACE) {
             activateMenuSelection();
         } else if (sym == SDLK_ESCAPE && screen == ScreenMode::Paused) {
@@ -341,9 +365,17 @@ void Game::activateMenuSelection() {
         } else if (menuSelection_ == 1) {
             resetLevel();
         } else if (menuSelection_ == 2) {
+            saveData_.sfxVolume = (saveData_.sfxVolume + 10) % 110;
+            assets_.setSfxVolume(saveData_.sfxVolume);
+            SaveManager::save(savePath_, saveData_);
+        } else if (menuSelection_ == 3) {
+            saveData_.musicVolume = (saveData_.musicVolume + 10) % 110;
+            assets_.setMusicVolume(saveData_.musicVolume);
+            SaveManager::save(savePath_, saveData_);
+        } else if (menuSelection_ == 4) {
             stateManager_.setScreen(ScreenMode::MainMenu);
             menuSelection_ = 0;
-        } else if (menuSelection_ == 3) {
+        } else if (menuSelection_ == 5) {
             running_ = false;
         }
     } else if (screen == ScreenMode::LevelComplete) {
@@ -508,6 +540,7 @@ void Game::update(float dt) {
                 item.puzzle->update(dt);
                 const PuzzleStatus st = item.puzzle->status();
                 if (st == PuzzleStatus::Won) {
+                    assets_.playSfx("puzzle_win");
                     item.solved = true;
                     if (item.def.kind == InteractableKind::Door) {
                         tileMap_.setTileAt(item.def.tileX, item.def.tileY, 0);
@@ -516,6 +549,7 @@ void Game::update(float dt) {
                     activeInteractableIndex_ = -1;
                     stateManager_.setState(GameState::Explore);
                 } else if (st == PuzzleStatus::Lost || st == PuzzleStatus::TimedOut) {
+                    assets_.playSfx("alarm");
                     const Vec2 playerCenter{playerRect_.x + playerRect_.w * 0.5f,
                                             playerRect_.y + playerRect_.h * 0.5f};
                     for (auto& g : guards_) {
@@ -524,6 +558,7 @@ void Game::update(float dt) {
                     item.puzzle.reset();
                     activeInteractableIndex_ = -1;
                     stateManager_.setState(GameState::Combat);
+                    wasInCombat_ = true;
                 }
             }
         }
@@ -542,9 +577,12 @@ void Game::update(float dt) {
                         saveData_.usedQuestionIds.insert(st.puzzle->questionId());
                     }
                     if (status == PuzzleStatus::Won) {
+                        assets_.playSfx("puzzle_win");
                         st.unlocked = true;
                         saveData_.unlockedUpgrades.insert(st.def.upgradeKey);
                         combat_.applyUpgrade(st.def.upgradeKey);
+                    } else {
+                        assets_.playSfx("puzzle_lose");
                     }
                     SaveManager::save(savePath_, saveData_);
                     hasSaveFile_ = true;
@@ -596,6 +634,7 @@ void Game::update(float dt) {
 
     if ((mouseButtons & SDL_BUTTON(SDL_BUTTON_LEFT)) != 0) {
         if (combat_.tryPlayerFire(playerCenter, aimDir_)) {
+            assets_.playSfx("shoot");
             gunshotSoundTimer_ = 0.25f;
             screenShakeTimer_ = std::max(screenShakeTimer_, 0.05f);
             screenShakeIntensity_ = std::max(screenShakeIntensity_, 2.0f);
@@ -612,15 +651,25 @@ void Game::update(float dt) {
         }
     }
 
+    if (anyCombat && !wasInCombat_) {
+        assets_.playSfx("alarm");
+    }
+    wasInCombat_ = anyCombat;
+
     stateManager_.setState(anyCombat ? GameState::Combat : GameState::Explore);
 
     const CombatStepEvents events = combat_.update(
         dt, grid, playerRect_, playerCenter, guards_, stateManager_.state() == GameState::Combat);
 
+    if (events.pickupCollected) {
+        assets_.playSfx("pickup");
+    }
     if (events.playerHit) {
+        assets_.playSfx("hit");
         screenShakeTimer_ = 0.16f;
         screenShakeIntensity_ = 6.0f;
     } else if (events.guardHit) {
+        assets_.playSfx("hit");
         screenShakeTimer_ = std::max(screenShakeTimer_, 0.07f);
         screenShakeIntensity_ = std::max(screenShakeIntensity_, 2.5f);
     }
@@ -692,6 +741,8 @@ void Game::render() {
                                static_cast<int>(std::floor((camY + static_cast<float>(camera_.viewHeight())) /
                                                            static_cast<float>(ts))));
 
+    SDL_Texture* floorTex = assets_.texture("floor");
+    SDL_Texture* wallTex = assets_.texture("wall");
     for (int ty = startTy; ty <= endTy; ++ty) {
         for (int tx = startTx; tx <= endTx; ++tx) {
             SDL_Rect tileRect{
@@ -701,15 +752,23 @@ void Game::render() {
                 ts
             };
             if (tileMap_.tileAt(tx, ty) != 0) {
-                SDL_SetRenderDrawColor(renderer_.get(), 68, 76, 92, 255);
-                SDL_RenderFillRect(renderer_.get(), &tileRect);
-                SDL_SetRenderDrawColor(renderer_.get(), 46, 52, 64, 255);
-                SDL_RenderDrawRect(renderer_.get(), &tileRect);
+                if (wallTex != nullptr) {
+                    SDL_RenderCopy(renderer_.get(), wallTex, nullptr, &tileRect);
+                } else {
+                    SDL_SetRenderDrawColor(renderer_.get(), 68, 76, 92, 255);
+                    SDL_RenderFillRect(renderer_.get(), &tileRect);
+                    SDL_SetRenderDrawColor(renderer_.get(), 46, 52, 64, 255);
+                    SDL_RenderDrawRect(renderer_.get(), &tileRect);
+                }
             } else {
-                SDL_SetRenderDrawColor(renderer_.get(), 28, 33, 42, 255);
-                SDL_RenderFillRect(renderer_.get(), &tileRect);
-                SDL_SetRenderDrawColor(renderer_.get(), 36, 42, 54, 255);
-                SDL_RenderDrawRect(renderer_.get(), &tileRect);
+                if (floorTex != nullptr) {
+                    SDL_RenderCopy(renderer_.get(), floorTex, nullptr, &tileRect);
+                } else {
+                    SDL_SetRenderDrawColor(renderer_.get(), 28, 33, 42, 255);
+                    SDL_RenderFillRect(renderer_.get(), &tileRect);
+                    SDL_SetRenderDrawColor(renderer_.get(), 36, 42, 54, 255);
+                    SDL_RenderDrawRect(renderer_.get(), &tileRect);
+                }
             }
         }
     }
@@ -732,19 +791,27 @@ void Game::render() {
             static_cast<int>(std::lround(p.rect.h))
         };
         if (p.type == PickupType::Health) {
-            SDL_SetRenderDrawColor(renderer_.get(), 70, 200, 110, 255);
-            SDL_RenderFillRect(renderer_.get(), &pr);
-            SDL_SetRenderDrawColor(renderer_.get(), 245, 255, 245, 255);
-            SDL_Rect hBar{pr.x + 4, pr.y + pr.h / 2 - 2, pr.w - 8, 4};
-            SDL_Rect vBar{pr.x + pr.w / 2 - 2, pr.y + 4, 4, pr.h - 8};
-            SDL_RenderFillRect(renderer_.get(), &hBar);
-            SDL_RenderFillRect(renderer_.get(), &vBar);
+            if (SDL_Texture* tex = assets_.texture("pickup_hp")) {
+                SDL_RenderCopy(renderer_.get(), tex, nullptr, &pr);
+            } else {
+                SDL_SetRenderDrawColor(renderer_.get(), 70, 200, 110, 255);
+                SDL_RenderFillRect(renderer_.get(), &pr);
+                SDL_SetRenderDrawColor(renderer_.get(), 245, 255, 245, 255);
+                SDL_Rect hBar{pr.x + 4, pr.y + pr.h / 2 - 2, pr.w - 8, 4};
+                SDL_Rect vBar{pr.x + pr.w / 2 - 2, pr.y + 4, 4, pr.h - 8};
+                SDL_RenderFillRect(renderer_.get(), &hBar);
+                SDL_RenderFillRect(renderer_.get(), &vBar);
+            }
         } else {
-            SDL_SetRenderDrawColor(renderer_.get(), 235, 180, 50, 255);
-            SDL_RenderFillRect(renderer_.get(), &pr);
-            SDL_SetRenderDrawColor(renderer_.get(), 45, 35, 15, 255);
-            SDL_Rect stripe{pr.x + 3, pr.y + pr.h / 2 - 2, pr.w - 6, 4};
-            SDL_RenderFillRect(renderer_.get(), &stripe);
+            if (SDL_Texture* tex = assets_.texture("pickup_ammo")) {
+                SDL_RenderCopy(renderer_.get(), tex, nullptr, &pr);
+            } else {
+                SDL_SetRenderDrawColor(renderer_.get(), 235, 180, 50, 255);
+                SDL_RenderFillRect(renderer_.get(), &pr);
+                SDL_SetRenderDrawColor(renderer_.get(), 45, 35, 15, 255);
+                SDL_Rect stripe{pr.x + 3, pr.y + pr.h / 2 - 2, pr.w - 6, 4};
+                SDL_RenderFillRect(renderer_.get(), &stripe);
+            }
         }
     }
 
@@ -752,6 +819,7 @@ void Game::render() {
         renderDebugOverlay(camX, camY);
     }
 
+    SDL_Texture* guardTex = assets_.texture("guard");
     for (const auto& guard : guards_) {
         const NS_RectF gr = guard.rect();
         const SDL_Color col = guard.hitFlashActive()
@@ -763,8 +831,23 @@ void Game::render() {
             static_cast<int>(std::lround(gr.w)),
             static_cast<int>(std::lround(gr.h))
         };
-        SDL_SetRenderDrawColor(renderer_.get(), col.r, col.g, col.b, 255);
-        SDL_RenderFillRect(renderer_.get(), &guardDraw);
+        if (guardTex != nullptr) {
+            SDL_SetTextureColorMod(guardTex, col.r, col.g, col.b);
+            const double angleDeg = static_cast<double>(guard.facingRad()) * (180.0 / 3.141592653589793);
+            SDL_RenderCopyEx(renderer_.get(), guardTex, nullptr, &guardDraw, angleDeg, nullptr, SDL_FLIP_NONE);
+        } else {
+            SDL_SetRenderDrawColor(renderer_.get(), col.r, col.g, col.b, 255);
+            SDL_RenderFillRect(renderer_.get(), &guardDraw);
+            const Vec2 gc = guard.center();
+            const float sx = gc.x - camX;
+            const float sy = gc.y - camY;
+            SDL_SetRenderDrawColor(renderer_.get(), 255, 255, 255, 220);
+            SDL_RenderDrawLineF(renderer_.get(),
+                                sx,
+                                sy,
+                                sx + std::cos(guard.facingRad()) * 18.0f,
+                                sy + std::sin(guard.facingRad()) * 18.0f);
+        }
 
         if (guard.health() < guard.maxHealth()) {
             const float hpRatio = static_cast<float>(guard.health()) / static_cast<float>(guard.maxHealth());
@@ -776,16 +859,6 @@ void Game::render() {
             SDL_SetRenderDrawColor(renderer_.get(), 235, 70, 70, 255);
             SDL_RenderFillRect(renderer_.get(), &hpFill);
         }
-
-        const Vec2 gc = guard.center();
-        const float sx = gc.x - camX;
-        const float sy = gc.y - camY;
-        SDL_SetRenderDrawColor(renderer_.get(), 255, 255, 255, 220);
-        SDL_RenderDrawLineF(renderer_.get(),
-                            sx,
-                            sy,
-                            sx + std::cos(guard.facingRad()) * 18.0f,
-                            sy + std::sin(guard.facingRad()) * 18.0f);
     }
 
     for (const auto& proj : combat_.projectiles()) {
@@ -810,12 +883,24 @@ void Game::render() {
         static_cast<int>(std::lround(playerRect_.w)),
         static_cast<int>(std::lround(playerRect_.h))
     };
-    if (pStats.hitFlashTimer > 0.0f) {
-        SDL_SetRenderDrawColor(renderer_.get(), 255, 90, 90, 255);
+    if (SDL_Texture* playerTex = assets_.texture("player")) {
+        if (pStats.hitFlashTimer > 0.0f) {
+            SDL_SetTextureColorMod(playerTex, 255, 110, 110);
+        } else {
+            SDL_SetTextureColorMod(playerTex, 255, 255, 255);
+        }
+        const double aimDeg = std::atan2(static_cast<double>(aimDir_.y),
+                                         static_cast<double>(aimDir_.x)) *
+                              (180.0 / 3.141592653589793);
+        SDL_RenderCopyEx(renderer_.get(), playerTex, nullptr, &playerDraw, aimDeg, nullptr, SDL_FLIP_NONE);
     } else {
-        SDL_SetRenderDrawColor(renderer_.get(), 64, 214, 152, 255);
+        if (pStats.hitFlashTimer > 0.0f) {
+            SDL_SetRenderDrawColor(renderer_.get(), 255, 90, 90, 255);
+        } else {
+            SDL_SetRenderDrawColor(renderer_.get(), 64, 214, 152, 255);
+        }
+        SDL_RenderFillRect(renderer_.get(), &playerDraw);
     }
-    SDL_RenderFillRect(renderer_.get(), &playerDraw);
 
     const float px = playerRect_.x + playerRect_.w * 0.5f - camX;
     const float py = playerRect_.y + playerRect_.h * 0.5f - camY;
@@ -857,7 +942,8 @@ void Game::render() {
         }
     } else if (stateManager_.screen() == ScreenMode::Paused) {
         MenuRenderer::renderPauseMenu(
-            renderer_.get(), camera_.viewWidth(), camera_.viewHeight(), menuSelection_);
+            renderer_.get(), camera_.viewWidth(), camera_.viewHeight(), menuSelection_,
+            saveData_.sfxVolume, saveData_.musicVolume);
     } else if (stateManager_.screen() == ScreenMode::LevelComplete) {
         MenuRenderer::renderLevelComplete(
             renderer_.get(), camera_.viewWidth(), camera_.viewHeight(), currentLevel_, false);
@@ -881,10 +967,14 @@ void Game::renderExtraction(float camX, float camY) {
         ts - 8
     };
     if (ready) {
-        SDL_SetRenderDrawColor(renderer_.get(), 65, 225, 130, 175);
-        SDL_RenderFillRect(renderer_.get(), &ext);
-        SDL_SetRenderDrawColor(renderer_.get(), 200, 255, 220, 255);
-        SDL_RenderDrawRect(renderer_.get(), &ext);
+        if (SDL_Texture* extTex = assets_.texture("extraction")) {
+            SDL_RenderCopy(renderer_.get(), extTex, nullptr, &ext);
+        } else {
+            SDL_SetRenderDrawColor(renderer_.get(), 65, 225, 130, 175);
+            SDL_RenderFillRect(renderer_.get(), &ext);
+            SDL_SetRenderDrawColor(renderer_.get(), 200, 255, 220, 255);
+            SDL_RenderDrawRect(renderer_.get(), &ext);
+        }
         BitmapFont::drawText(renderer_.get(), "EXIT", ext.x + 6, ext.y - 14, 1,
                              SDL_Color{120, 255, 175, 255});
     } else {
@@ -920,16 +1010,23 @@ void Game::renderInteractables(float camX, float camY) {
             continue;
         }
 
-        if (item.def.kind == InteractableKind::Door) {
-            SDL_SetRenderDrawColor(renderer_.get(), 200, 115, 45, 255);
-        } else if (item.def.kind == InteractableKind::AlarmPanel) {
-            SDL_SetRenderDrawColor(renderer_.get(), 215, 65, 125, 255);
+        const char* texKey = (item.def.kind == InteractableKind::Door) ? "door_locked"
+                             : (item.def.kind == InteractableKind::AlarmPanel) ? "alarm"
+                                                                               : "terminal";
+        if (SDL_Texture* tex = assets_.texture(texKey)) {
+            SDL_RenderCopy(renderer_.get(), tex, nullptr, &r);
         } else {
-            SDL_SetRenderDrawColor(renderer_.get(), 65, 165, 235, 255);
+            if (item.def.kind == InteractableKind::Door) {
+                SDL_SetRenderDrawColor(renderer_.get(), 200, 115, 45, 255);
+            } else if (item.def.kind == InteractableKind::AlarmPanel) {
+                SDL_SetRenderDrawColor(renderer_.get(), 215, 65, 125, 255);
+            } else {
+                SDL_SetRenderDrawColor(renderer_.get(), 65, 165, 235, 255);
+            }
+            SDL_RenderFillRect(renderer_.get(), &r);
+            SDL_SetRenderDrawColor(renderer_.get(), 235, 245, 255, 220);
+            SDL_RenderDrawRect(renderer_.get(), &r);
         }
-        SDL_RenderFillRect(renderer_.get(), &r);
-        SDL_SetRenderDrawColor(renderer_.get(), 235, 245, 255, 220);
-        SDL_RenderDrawRect(renderer_.get(), &r);
 
         if (static_cast<int>(i) == nearbyIdx && stateManager_.state() != GameState::TacticalPause &&
             stateManager_.state() != GameState::UpgradePuzzle) {
@@ -951,10 +1048,14 @@ void Game::renderInteractables(float camX, float camY) {
             SDL_RenderFillRect(renderer_.get(), &r);
             continue;
         }
-        SDL_SetRenderDrawColor(renderer_.get(), 175, 95, 235, 255);
-        SDL_RenderFillRect(renderer_.get(), &r);
-        SDL_SetRenderDrawColor(renderer_.get(), 245, 225, 255, 240);
-        SDL_RenderDrawRect(renderer_.get(), &r);
+        if (SDL_Texture* upgTex = assets_.texture("upgrade")) {
+            SDL_RenderCopy(renderer_.get(), upgTex, nullptr, &r);
+        } else {
+            SDL_SetRenderDrawColor(renderer_.get(), 175, 95, 235, 255);
+            SDL_RenderFillRect(renderer_.get(), &r);
+            SDL_SetRenderDrawColor(renderer_.get(), 245, 225, 255, 240);
+            SDL_RenderDrawRect(renderer_.get(), &r);
+        }
 
         if (static_cast<int>(i) == nearbyUpgIdx && nearbyIdx < 0 &&
             stateManager_.state() != GameState::TacticalPause &&

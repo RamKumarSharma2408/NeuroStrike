@@ -46,6 +46,7 @@ struct CombatStepEvents {
     bool guardHit = false;
     bool guardKilled = false;
     bool waveSpawned = false;
+    bool pickupCollected = false;
 };
 
 /**

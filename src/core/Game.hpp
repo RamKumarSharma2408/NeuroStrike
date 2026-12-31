@@ -2,6 +2,7 @@
 
 #include "ai/Guard.hpp"
 #include "combat/CombatSystem.hpp"
+#include "core/AssetManager.hpp"
 #include "core/Camera.hpp"
 #include "core/GameStateManager.hpp"
 #include "core/SdlDeleters.hpp"
@@ -66,11 +67,13 @@ private:
     bool debugOverlay_ = false;
     bool hasSaveFile_ = false;
 
+    bool wasInCombat_ = false;
     int currentLevel_ = 1;
     int menuSelection_ = 0;
 
     WindowPtr window_;
     RendererPtr renderer_;
+    AssetManager assets_;
     Camera camera_{1280, 720};
     TileMap tileMap_;
     GameStateManager stateManager_;

@@ -88,6 +88,7 @@ target_link_libraries(neurostrike_combat PUBLIC
 add_executable(neurostrike
     src/main.cpp
     src/core/Game.cpp
+    src/core/AssetManager.cpp
     src/ui/PuzzleRenderer.cpp
     src/ui/MenuRenderer.cpp
 )
@@ -96,6 +97,7 @@ target_include_directories(neurostrike PRIVATE
 )
 target_compile_definitions(neurostrike PRIVATE
     NEUROSTRIKE_SOURCE_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
+    NEUROSTRIKE_SOURCE_ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets"
 )
 target_link_libraries(neurostrike PRIVATE
     neurostrike_combat

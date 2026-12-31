@@ -64,8 +64,10 @@ private:
 
     std::vector<Vec2> currentPath_;
     Vec2 lastKnownPlayer_{0.0f, 0.0f};
+    Vec2 lastProgressPos_{0.0f, 0.0f};
     bool hasInvestigateTarget_ = false;
     float repathTimer_ = 0.0f;
+    float stuckTimer_ = 0.0f;
 
     AlertFSM fsm_;
 };

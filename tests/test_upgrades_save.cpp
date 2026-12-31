@@ -4,7 +4,7 @@
 #include "puzzle/CipherPuzzle.hpp"
 #include "puzzle/LogicGridPuzzle.hpp"
 
-#include <cassert>
+#include "TestMacros.hpp"
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -30,56 +30,56 @@ void testArithmeticAndNonRepeatingRetry() {
     p1.setUsedQuestionIds(&used);
     p1.start(1);
     const std::string id1 = p1.questionId();
-    assert(!id1.empty());
+    TEST_CHECK(!id1.empty());
 
     // Wrong answer -> Lost
     typeString(p1, std::to_string(p1.expectedAnswer() + 7));
-    assert(p1.status() == neurostrike::PuzzleStatus::Lost);
+    TEST_CHECK(p1.status() == neurostrike::PuzzleStatus::Lost);
 
     // Retry with used ID recorded -> must get a different question ID
     used.insert(id1);
     neurostrike::ArithmeticPuzzle p2;
     p2.setUsedQuestionIds(&used);
     p2.start(1);
-    assert(p2.questionId() != id1);
+    TEST_CHECK(p2.questionId() != id1);
 
     // Correct answer -> Won
     typeString(p2, std::to_string(p2.expectedAnswer()));
-    assert(p2.status() == neurostrike::PuzzleStatus::Won);
+    TEST_CHECK(p2.status() == neurostrike::PuzzleStatus::Won);
 
     // Timeout
     neurostrike::ArithmeticPuzzle p3;
     p3.start(2);
     p3.update(40.0f);
-    assert(p3.status() == neurostrike::PuzzleStatus::TimedOut);
+    TEST_CHECK(p3.status() == neurostrike::PuzzleStatus::TimedOut);
 }
 
 void testCipherWinLoseTimeout() {
     neurostrike::CipherPuzzle p1;
     p1.start(1);
     typeString(p1, p1.expectedWord());
-    assert(p1.status() == neurostrike::PuzzleStatus::Won);
+    TEST_CHECK(p1.status() == neurostrike::PuzzleStatus::Won);
 
     neurostrike::CipherPuzzle p2;
     p2.start(2);
     typeString(p2, "WRONGWORD");
-    assert(p2.status() == neurostrike::PuzzleStatus::Lost);
+    TEST_CHECK(p2.status() == neurostrike::PuzzleStatus::Lost);
 
     neurostrike::CipherPuzzle p3;
     p3.start(3);
     p3.update(40.0f);
-    assert(p3.status() == neurostrike::PuzzleStatus::TimedOut);
+    TEST_CHECK(p3.status() == neurostrike::PuzzleStatus::TimedOut);
 }
 
 void testLogicGridBankAndAnswers() {
     neurostrike::LogicGridPuzzle logic;
     std::string err;
     const std::string bankPath = std::string(NEUROSTRIKE_SOURCE_DATA_DIR) + "/puzzles/upgrade_logic.json";
-    assert(logic.loadBank(bankPath, err) && err.empty());
-    assert(logic.bank().size() >= 6);
+    TEST_CHECK(logic.loadBank(bankPath, err) && err.empty());
+    TEST_CHECK(logic.bank().size() >= 6);
 
     for (const auto& q : logic.bank()) {
-        assert(q.correctIndex >= 0 && q.correctIndex < 4);
+        TEST_CHECK(q.correctIndex >= 0 && q.correctIndex < 4);
     }
 
     logic.start(1);
@@ -91,12 +91,12 @@ void testLogicGridBankAndAnswers() {
         neurostrike::PuzzleKey::Num4
     };
     logic.handleInput({false, 0, 0, keys[correct], '\0'});
-    assert(logic.status() == neurostrike::PuzzleStatus::Won);
+    TEST_CHECK(logic.status() == neurostrike::PuzzleStatus::Won);
 
     logic.start(1);
     const int wrong = (correct + 1) % 4;
     logic.handleInput({false, 0, 0, keys[wrong], '\0'});
-    assert(logic.status() == neurostrike::PuzzleStatus::Lost);
+    TEST_CHECK(logic.status() == neurostrike::PuzzleStatus::Lost);
 }
 
 void testSaveLoadAndCorruptedFallback() {
@@ -107,22 +107,22 @@ void testSaveLoadAndCorruptedFallback() {
 
     // Missing save -> returns false, clean defaults, no crash
     neurostrike::SaveData missing;
-    assert(!neurostrike::SaveManager::load((tmpDir / "does_not_exist.json").string(), missing));
-    assert(missing.currentLevel == 1);
-    assert(missing.unlockedUpgrades.empty());
+    TEST_CHECK(!neurostrike::SaveManager::load((tmpDir / "does_not_exist.json").string(), missing));
+    TEST_CHECK(missing.currentLevel == 1);
+    TEST_CHECK(missing.unlockedUpgrades.empty());
 
     // Round-trip save & load
     neurostrike::SaveData out;
     out.currentLevel = 2;
     out.unlockedUpgrades.insert("max_health");
     out.usedQuestionIds.insert("arith_t1_0");
-    assert(neurostrike::SaveManager::save(savePath, out));
+    TEST_CHECK(neurostrike::SaveManager::save(savePath, out));
 
     neurostrike::SaveData loaded;
-    assert(neurostrike::SaveManager::load(savePath, loaded));
-    assert(loaded.currentLevel == 2);
-    assert(loaded.unlockedUpgrades.count("max_health") == 1);
-    assert(loaded.usedQuestionIds.count("arith_t1_0") == 1);
+    TEST_CHECK(neurostrike::SaveManager::load(savePath, loaded));
+    TEST_CHECK(loaded.currentLevel == 2);
+    TEST_CHECK(loaded.unlockedUpgrades.count("max_health") == 1);
+    TEST_CHECK(loaded.usedQuestionIds.count("arith_t1_0") == 1);
 
     // Corrupted JSON -> returns false, clean defaults, no crash
     {
@@ -130,9 +130,9 @@ void testSaveLoadAndCorruptedFallback() {
         bad << "{ this is not valid json !!!";
     }
     neurostrike::SaveData recovered;
-    assert(!neurostrike::SaveManager::load(corruptPath, recovered));
-    assert(recovered.currentLevel == 1);
-    assert(recovered.unlockedUpgrades.empty());
+    TEST_CHECK(!neurostrike::SaveManager::load(corruptPath, recovered));
+    TEST_CHECK(recovered.currentLevel == 1);
+    TEST_CHECK(recovered.unlockedUpgrades.empty());
 
     // Upgrade stat application
     neurostrike::CombatConfig cfg;
@@ -142,8 +142,8 @@ void testSaveLoadAndCorruptedFallback() {
     combat.init(cfg, {}, 48);
     combat.applyUpgrade("max_health");
     combat.applyUpgrade("ammo_capacity");
-    assert(combat.player().maxHealth == 130);
-    assert(combat.player().maxAmmo == 36);
+    TEST_CHECK(combat.player().maxHealth == 130);
+    TEST_CHECK(combat.player().maxAmmo == 36);
 
     std::filesystem::remove_all(tmpDir);
 }

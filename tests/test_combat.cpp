@@ -1,7 +1,7 @@
 #include "combat/CombatSystem.hpp"
 #include "core/GameStateManager.hpp"
 
-#include <cassert>
+#include "TestMacros.hpp"
 #include <iostream>
 #include <vector>
 
@@ -33,25 +33,25 @@ void testDamageAndPickups() {
     guards[0].init(gdef, 48, cfg.guardMaxHealth);
 
     guards[0].takeDamage(40);
-    assert(guards[0].health() == 20);
-    assert(guards[0].isAlive());
+    TEST_CHECK(guards[0].health() == 20);
+    TEST_CHECK(guards[0].isAlive());
     guards[0].takeDamage(50);
-    assert(guards[0].health() == 0);
-    assert(!guards[0].isAlive());
+    TEST_CHECK(guards[0].health() == 0);
+    TEST_CHECK(!guards[0].isAlive());
 
     // Simulate player taking damage via enemy projectile
     const NS_RectF playerAtHealthPickup{52.0f, 52.0f, 28.0f, 28.0f};
     const neurostrike::Vec2 playerCenter{66.0f, 66.0f};
     combat.update(0.016f, grid, playerAtHealthPickup, playerCenter, guards, false);
-    assert(guards.empty());  // dead guard cleaned up
+    TEST_CHECK(guards.empty());  // dead guard cleaned up
     // Player at full health should NOT consume health pickup
-    assert(combat.pickups()[0].active);
+    TEST_CHECK(combat.pickups()[0].active);
 
     // Ammo pickup at tile (2, 1) -> center ~(120, 72)
     const NS_RectF playerAtAmmoPickup{105.0f, 56.0f, 28.0f, 28.0f};
     combat.update(0.016f, grid, playerAtAmmoPickup, {119.0f, 70.0f}, guards, false);
-    assert(combat.player().ammo == 20);  // clamped to maxAmmo (20)
-    assert(!combat.pickups()[1].active);
+    TEST_CHECK(combat.player().ammo == 20);  // clamped to maxAmmo (20)
+    TEST_CHECK(!combat.pickups()[1].active);
 }
 
 void testAmmoAndWallBlockedProjectiles() {
@@ -76,12 +76,12 @@ void testAmmoAndWallBlockedProjectiles() {
     guards[0].init(gdef, 48, 80);
 
     // Fire 2 shots right toward the wall
-    assert(combat.tryPlayerFire({24.0f, 24.0f}, {1.0f, 0.0f}));
-    assert(combat.player().ammo == 1);
-    assert(combat.tryPlayerFire({24.0f, 24.0f}, {1.0f, 0.0f}));
-    assert(combat.player().ammo == 0);
+    TEST_CHECK(combat.tryPlayerFire({24.0f, 24.0f}, {1.0f, 0.0f}));
+    TEST_CHECK(combat.player().ammo == 1);
+    TEST_CHECK(combat.tryPlayerFire({24.0f, 24.0f}, {1.0f, 0.0f}));
+    TEST_CHECK(combat.player().ammo == 0);
     // 3rd shot fails with empty ammo
-    assert(!combat.tryPlayerFire({24.0f, 24.0f}, {1.0f, 0.0f}));
+    TEST_CHECK(!combat.tryPlayerFire({24.0f, 24.0f}, {1.0f, 0.0f}));
 
     // Advance simulation so bullets hit the wall at x=96
     const NS_RectF playerRect{10.0f, 10.0f, 28.0f, 28.0f};
@@ -89,8 +89,8 @@ void testAmmoAndWallBlockedProjectiles() {
         combat.update(0.02f, grid, playerRect, {24.0f, 24.0f}, guards, false);
     }
 
-    assert(combat.projectiles().empty());
-    assert(guards[0].health() == 80);  // wall blocked the bullets
+    TEST_CHECK(combat.projectiles().empty());
+    TEST_CHECK(guards[0].health() == 80);  // wall blocked the bullets
 }
 
 void testAlertDecayExitsCombat() {
@@ -101,7 +101,7 @@ void testAlertDecayExitsCombat() {
     neurostrike::Guard guard;
     guard.init(gdef, 48, 70);
     guard.forceCombat({200.0f, 200.0f});
-    assert(guard.alertState() == neurostrike::AlertState::Combat);
+    TEST_CHECK(guard.alertState() == neurostrike::AlertState::Combat);
     gsm.setState(neurostrike::GameState::Combat);
 
     // 3x3 open grid; player far away / out of sight and silent
@@ -113,11 +113,11 @@ void testAlertDecayExitsCombat() {
         guard.update(0.1f, grid, {500.0f, 500.0f}, 0.0f);
     }
 
-    assert(guard.alertState() == neurostrike::AlertState::Idle);
+    TEST_CHECK(guard.alertState() == neurostrike::AlertState::Idle);
     if (guard.alertState() != neurostrike::AlertState::Combat) {
         gsm.setState(neurostrike::GameState::Explore);
     }
-    assert(gsm.state() == neurostrike::GameState::Explore);
+    TEST_CHECK(gsm.state() == neurostrike::GameState::Explore);
 }
 
 }  // namespace

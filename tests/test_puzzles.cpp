@@ -3,7 +3,7 @@
 #include "puzzle/PatternSyncPuzzle.hpp"
 #include "puzzle/WireMatchPuzzle.hpp"
 
-#include <cassert>
+#include "TestMacros.hpp"
 #include <iostream>
 #include <string>
 
@@ -14,7 +14,7 @@ void testWireMatchWinLoseTimeout() {
     neurostrike::WireMatchPuzzle winPuzzle;
     winPuzzle.configure(4, 20.0f);
     winPuzzle.start(1);
-    assert(winPuzzle.status() == neurostrike::PuzzleStatus::InProgress);
+    TEST_CHECK(winPuzzle.status() == neurostrike::PuzzleStatus::InProgress);
 
     for (int l = 0; l < winPuzzle.wireCount(); ++l) {
         const int targetColor = winPuzzle.leftColor(l);
@@ -25,7 +25,7 @@ void testWireMatchWinLoseTimeout() {
                 break;
             }
         }
-        assert(matchingRight >= 0);
+        TEST_CHECK(matchingRight >= 0);
 
         neurostrike::PuzzleInput sel;
         sel.clicked = true;
@@ -39,7 +39,7 @@ void testWireMatchWinLoseTimeout() {
         conn.clickY = 105 + matchingRight * 52;
         winPuzzle.handleInput(conn);
     }
-    assert(winPuzzle.status() == neurostrike::PuzzleStatus::Won);
+    TEST_CHECK(winPuzzle.status() == neurostrike::PuzzleStatus::Won);
 
     // Lose: mismatch a pair
     neurostrike::WireMatchPuzzle losePuzzle;
@@ -54,22 +54,22 @@ void testWireMatchWinLoseTimeout() {
     }
     losePuzzle.handleInput({true, 80, 105, neurostrike::PuzzleKey::None});
     losePuzzle.handleInput({true, 400, 105 + wrongRight * 52, neurostrike::PuzzleKey::None});
-    assert(losePuzzle.status() == neurostrike::PuzzleStatus::Lost);
+    TEST_CHECK(losePuzzle.status() == neurostrike::PuzzleStatus::Lost);
 
     // Timeout
     neurostrike::WireMatchPuzzle timeoutPuzzle;
     timeoutPuzzle.configure(4, 10.0f);
     timeoutPuzzle.start(1);
     timeoutPuzzle.update(15.0f);
-    assert(timeoutPuzzle.status() == neurostrike::PuzzleStatus::TimedOut);
+    TEST_CHECK(timeoutPuzzle.status() == neurostrike::PuzzleStatus::TimedOut);
 }
 
 void testCircuitRerouteSolvableWinAndTimeout() {
     neurostrike::CircuitReroutePuzzle puzzle;
     puzzle.configure(25.0f);
     puzzle.start(1);
-    assert(puzzle.status() == neurostrike::PuzzleStatus::InProgress);
-    assert(!puzzle.checkConnected());
+    TEST_CHECK(puzzle.status() == neurostrike::PuzzleStatus::InProgress);
+    TEST_CHECK(!puzzle.checkConnected());
 
     // Proof of solvability: rotate the known path cells until connected
     // Path cells: (0,1), (1,1), (1,2), (2,2), (3,2)
@@ -99,15 +99,15 @@ void testCircuitRerouteSolvableWinAndTimeout() {
             solvable.rotateTile(r[0], r[1]);
         }
     }
-    assert(solvable.checkConnected());
-    assert(solvable.status() == neurostrike::PuzzleStatus::Won);
+    TEST_CHECK(solvable.checkConnected());
+    TEST_CHECK(solvable.status() == neurostrike::PuzzleStatus::Won);
 
     // Timeout
     neurostrike::CircuitReroutePuzzle timed;
     timed.configure(12.0f);
     timed.start(1);
     timed.update(13.0f);
-    assert(timed.status() == neurostrike::PuzzleStatus::TimedOut);
+    TEST_CHECK(timed.status() == neurostrike::PuzzleStatus::TimedOut);
 }
 
 void testPatternSyncWinLoseTimeoutAndEscTimer() {
@@ -126,7 +126,7 @@ void testPatternSyncWinLoseTimeoutAndEscTimer() {
             }
         }
     }
-    assert(winPuzzle.status() == neurostrike::PuzzleStatus::Won);
+    TEST_CHECK(winPuzzle.status() == neurostrike::PuzzleStatus::Won);
 
     // Lose: miss twice while cursor is outside zone
     neurostrike::PatternSyncPuzzle losePuzzle;
@@ -134,9 +134,9 @@ void testPatternSyncWinLoseTimeoutAndEscTimer() {
     losePuzzle.start(1);
     // At start, cursorPos = 0.05, zoneStart = 0.38 -> guaranteed miss
     losePuzzle.handleInput({false, 0, 0, neurostrike::PuzzleKey::Action});
-    assert(losePuzzle.status() == neurostrike::PuzzleStatus::InProgress);
+    TEST_CHECK(losePuzzle.status() == neurostrike::PuzzleStatus::InProgress);
     losePuzzle.handleInput({false, 0, 0, neurostrike::PuzzleKey::Action});
-    assert(losePuzzle.status() == neurostrike::PuzzleStatus::Lost);
+    TEST_CHECK(losePuzzle.status() == neurostrike::PuzzleStatus::Lost);
 
     // Timer preservation (simulating Esc pause & resume)
     neurostrike::PatternSyncPuzzle pausePuzzle;
@@ -144,21 +144,21 @@ void testPatternSyncWinLoseTimeoutAndEscTimer() {
     pausePuzzle.start(1);
     pausePuzzle.update(5.0f);
     const float saved = pausePuzzle.remainingTime();
-    assert(saved < 11.0f && saved > 9.0f);
+    TEST_CHECK(saved < 11.0f && saved > 9.0f);
     // Resuming and updating for remaining time triggers timeout (timer was not reset)
     pausePuzzle.update(saved + 0.5f);
-    assert(pausePuzzle.status() == neurostrike::PuzzleStatus::TimedOut);
+    TEST_CHECK(pausePuzzle.status() == neurostrike::PuzzleStatus::TimedOut);
 }
 
 void testMissionPuzzleFactoryJson() {
     neurostrike::MissionPuzzleFactory factory;
     std::string error;
     const std::string path = std::string(NEUROSTRIKE_SOURCE_DATA_DIR) + "/puzzles/mission_puzzles.json";
-    assert(factory.loadConfig(path, error) && error.empty());
+    TEST_CHECK(factory.loadConfig(path, error) && error.empty());
     auto p1 = factory.create(neurostrike::MissionPuzzleType::WireMatch);
     auto p2 = factory.create(neurostrike::MissionPuzzleType::CircuitReroute);
     auto p3 = factory.create(neurostrike::MissionPuzzleType::PatternSync);
-    assert(p1 && p2 && p3);
+    TEST_CHECK(p1 && p2 && p3);
 }
 
 }  // namespace

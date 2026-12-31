@@ -2,6 +2,21 @@
 
 A 2D top-down stealth, arcade combat, and puzzle game built in C++17 and C11 with SDL2.
 
+## Features
+- **Top-Down Stealth AI:** Patrol routes from JSON, 4-directional A\* pathfinding, Amanatides–Woo DDA raycast vision cones blocked by walls, sound radius detection, and an `Idle -> Suspicious -> Alert -> Combat` Finite State Machine.
+- **Arcade Combat:** Mouse-aimed shooting, wall-blocked projectiles, guard return fire, reinforcement waves, health/ammo pickups, hit flashes, muzzle flash, and screen shake.
+- **Tactical-Pause Mission Puzzles:** Wire Matching, Circuit Reroute (`4x4` BFS pipe grid), and Timed Pattern Sync minigames tied to locked doors, terminals, and alarm panels.
+- **Upgrade Stations & Persistence:** Arithmetic, Caesar Cipher, and Logic-Grid puzzles unlocking permanent stat upgrades (`Max Health`, `Ammo Capacity`, `Fire Rate`) saved to `data/saves/save.json` with non-repeating question IDs.
+- **Campaign & Menus:** Main Menu (`New Game`, `Continue`, `Quit`), Pause Menu with SFX/Music volume settings, HUD (Alert, Health, Ammo, Objective, Level), and 2 complete levels (`Outpost Alpha` and `Blackout Citadel`).
+
+## Controls
+- **Move:** `W` `A` `S` `D` or Arrow Keys
+- **Aim & Shoot:** Mouse cursor + Left Click
+- **Hack / Upgrade:** `E` near a Door, Terminal, Alarm Panel, or Upgrade Station
+- **Pause Menu / Exit Puzzle (preserves timer):** `Esc`
+- **Restart (when eliminated):** `R`
+- **Debug Overlay (A\* paths & sound radius):** `F1`
+
 ## Prerequisites
 
 ### Windows (MSYS2 UCRT64)
@@ -27,30 +42,18 @@ sudo apt update && sudo apt install -y \
   nlohmann-json3-dev
 ```
 
-## Build & Run
-
-From the project root (in MSYS2 UCRT64 on Windows, or your shell on Linux):
+## Build, Test & Run
 
 ```bash
 cmake -S . -B build -G Ninja
 cmake --build build
-```
-
-Run unit tests:
-```bash
 ctest --test-dir build --output-on-failure
-```
-
-Run the game:
-```bash
 ./build/neurostrike
 ```
 
-## Controls (Milestone 4)
-- **Move:** `W` `A` `S` `D` or Arrow Keys
-- **Aim & Shoot:** Mouse cursor + Left Click
-- **Interact / Hack (Doors, Terminals, Alarm Panels):** `E`
-- **Pause Puzzle (preserves timer):** `Esc`
-- **Restart (when eliminated):** `R`
-- **Debug Overlay (A* paths & sound radius):** `F1`
-- **Quit:** `Esc` or close window
+### Standalone Windows Release (`dist/`)
+A self-contained release build with all required DLLs, `assets/`, and `data/` can be generated in `dist/` so `dist/neurostrike.exe` runs on any Windows PC without MSYS2 installed.
+
+## Team Members
+- Ram Kumar Sharma
+- *(Add additional team members here)*

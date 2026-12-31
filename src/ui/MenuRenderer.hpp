@@ -9,7 +9,7 @@
 namespace neurostrike {
 
 /**
- * Renders Main Menu, Pause Menu, and Level/Campaign Complete overlays
+ * Renders Main Menu, Pause Menu (with volume settings), and Level/Campaign Complete overlays
  * and resolves button hit-testing.
  */
 class MenuRenderer {
@@ -26,7 +26,9 @@ public:
     static void renderPauseMenu(SDL_Renderer* renderer,
                                 int viewW,
                                 int viewH,
-                                int selectedIdx);
+                                int selectedIdx,
+                                int sfxVolume,
+                                int musicVolume);
 
     static void renderLevelComplete(SDL_Renderer* renderer,
                                     int viewW,

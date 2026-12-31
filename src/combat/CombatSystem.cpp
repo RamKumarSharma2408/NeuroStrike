@@ -208,9 +208,11 @@ CombatStepEvents CombatSystem::update(float dt,
             if (p.type == PickupType::Health && player_.health < player_.maxHealth) {
                 player_.heal(p.amount);
                 p.active = false;
+                events.pickupCollected = true;
             } else if (p.type == PickupType::Ammo && player_.ammo < player_.maxAmmo) {
                 player_.addAmmo(p.amount);
                 p.active = false;
+                events.pickupCollected = true;
             }
         }
     }

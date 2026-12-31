@@ -46,6 +46,8 @@ void Guard::init(const GuardSpawnDef& def, int tileSize, int maxHealth) {
     currentPath_.clear();
     hasInvestigateTarget_ = false;
     repathTimer_ = 0.0f;
+    lastProgressPos_ = start;
+    stuckTimer_ = 0.0f;
 }
 
 void Guard::takeDamage(int amount) {
@@ -138,6 +140,23 @@ void Guard::followPath(float dt, const NS_TileGrid& grid, float speedScale) {
     const float vx = (dx / dist) * step;
     const float vy = (dy / dist) * step;
     rect_ = ns_move_with_wall_slide(&grid, rect_, vx, vy);
+
+    // Stuck-guard safeguard: if progress stalls for > 0.75 s, force A* repath
+    const Vec2 after = center();
+    const float movedSq = (after.x - lastProgressPos_.x) * (after.x - lastProgressPos_.x) +
+                          (after.y - lastProgressPos_.y) * (after.y - lastProgressPos_.y);
+    if (movedSq > 16.0f) {
+        lastProgressPos_ = after;
+        stuckTimer_ = 0.0f;
+    } else {
+        stuckTimer_ += dt;
+        if (stuckTimer_ > 0.75f) {
+            currentPath_.clear();
+            repathTimer_ = 0.0f;
+            stuckTimer_ = 0.0f;
+            lastProgressPos_ = after;
+        }
+    }
 }
 
 void Guard::rotateToward(float targetRad, float dt) {

@@ -1,7 +1,7 @@
 #include "world/TileMap.hpp"
 #include "world/collision.h"
 
-#include <cassert>
+#include "TestMacros.hpp"
 #include <cmath>
 #include <iostream>
 #include <string>
@@ -22,8 +22,8 @@ void testOpenSpaceMovement() {
     const NS_RectF start{34.0f, 34.0f, 20.0f, 20.0f};
 
     const NS_RectF moved = ns_move_with_wall_slide(&grid, start, 6.0f, -4.0f);
-    assert(approxEqual(moved.x, 40.0f));
-    assert(approxEqual(moved.y, 30.0f));
+    TEST_CHECK(approxEqual(moved.x, 40.0f));
+    TEST_CHECK(approxEqual(moved.y, 30.0f));
 }
 
 void testWallBlockingAndSliding() {
@@ -40,8 +40,8 @@ void testWallBlockingAndSliding() {
     // Moving diagonally (+10 X into the wall, +12 Y along the corridor):
     // X should stop flush at 44 (64 - 20), while Y should still slide to 44.
     const NS_RectF moved = ns_move_with_wall_slide(&grid, start, 10.0f, 12.0f);
-    assert(approxEqual(moved.x, 44.0f));
-    assert(approxEqual(moved.y, 44.0f));
+    TEST_CHECK(approxEqual(moved.x, 44.0f));
+    TEST_CHECK(approxEqual(moved.y, 44.0f));
 }
 
 void testOutOfBoundsIsSolid() {
@@ -53,8 +53,8 @@ void testOutOfBoundsIsSolid() {
     const NS_RectF start{2.0f, 2.0f, 20.0f, 20.0f};
 
     const NS_RectF moved = ns_move_with_wall_slide(&grid, start, -10.0f, -10.0f);
-    assert(approxEqual(moved.x, 0.0f));
-    assert(approxEqual(moved.y, 0.0f));
+    TEST_CHECK(approxEqual(moved.x, 0.0f));
+    TEST_CHECK(approxEqual(moved.y, 0.0f));
 }
 
 void testJsonTileMapLoad() {
@@ -62,28 +62,28 @@ void testJsonTileMapLoad() {
     std::string error;
     const std::string levelPath = std::string(NEUROSTRIKE_SOURCE_DATA_DIR) + "/levels/level1.json";
     const bool ok = map.loadFromFile(levelPath, error);
-    assert(ok && error.empty());
-    assert(map.width() == 36);
-    assert(map.height() == 24);
-    assert(map.tileSize() == 48);
-    assert(map.guardSpawns().size() == 4);
-    assert(!map.tutorialText().empty());
-    assert(map.tileAt(map.extractionTileX(), map.extractionTileY()) == 0);
+    TEST_CHECK(ok && error.empty());
+    TEST_CHECK(map.width() == 36);
+    TEST_CHECK(map.height() == 24);
+    TEST_CHECK(map.tileSize() == 48);
+    TEST_CHECK(map.guardSpawns().size() == 4);
+    TEST_CHECK(!map.tutorialText().empty());
+    TEST_CHECK(map.tileAt(map.extractionTileX(), map.extractionTileY()) == 0);
     // Border tile (0,0) is a wall, spawn tile should be walkable floor.
-    assert(map.tileAt(0, 0) == 1);
-    assert(map.tileAt(map.spawnTileX(), map.spawnTileY()) == 0);
+    TEST_CHECK(map.tileAt(0, 0) == 1);
+    TEST_CHECK(map.tileAt(map.spawnTileX(), map.spawnTileY()) == 0);
 
     // Level 2: larger, harder guards & puzzles, valid extraction
     neurostrike::TileMap map2;
     std::string err2;
     const std::string level2Path = std::string(NEUROSTRIKE_SOURCE_DATA_DIR) + "/levels/level2.json";
-    assert(map2.loadFromFile(level2Path, err2) && err2.empty());
-    assert(map2.width() == 40 && map2.height() == 26);
-    assert(map2.guardSpawns().size() == 5);
-    assert(map2.guardSpawns()[0].visionRange > map.guardSpawns()[0].visionRange);
-    assert(map2.combatConfig().guardMaxHealth > map.combatConfig().guardMaxHealth);
-    assert(map2.tileAt(map2.spawnTileX(), map2.spawnTileY()) == 0);
-    assert(map2.tileAt(map2.extractionTileX(), map2.extractionTileY()) == 0);
+    TEST_CHECK(map2.loadFromFile(level2Path, err2) && err2.empty());
+    TEST_CHECK(map2.width() == 40 && map2.height() == 26);
+    TEST_CHECK(map2.guardSpawns().size() == 5);
+    TEST_CHECK(map2.guardSpawns()[0].visionRange > map.guardSpawns()[0].visionRange);
+    TEST_CHECK(map2.combatConfig().guardMaxHealth > map.combatConfig().guardMaxHealth);
+    TEST_CHECK(map2.tileAt(map2.spawnTileX(), map2.spawnTileY()) == 0);
+    TEST_CHECK(map2.tileAt(map2.extractionTileX(), map2.extractionTileY()) == 0);
 }
 
 }  // namespace

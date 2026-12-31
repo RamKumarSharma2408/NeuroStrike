@@ -1,5 +1,6 @@
 #include "persistence/SaveManager.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <nlohmann/json.hpp>
@@ -29,7 +30,13 @@ bool SaveManager::load(const std::string& path, SaveData& outData) {
 
     try {
         if (root.contains("currentLevel") && root.at("currentLevel").is_number_integer()) {
-            outData.currentLevel = std::max(1, root.at("currentLevel").get<int>());
+            outData.currentLevel = std::clamp(root.at("currentLevel").get<int>(), 1, 2);
+        }
+        if (root.contains("sfxVolume") && root.at("sfxVolume").is_number_integer()) {
+            outData.sfxVolume = std::clamp(root.at("sfxVolume").get<int>(), 0, 100);
+        }
+        if (root.contains("musicVolume") && root.at("musicVolume").is_number_integer()) {
+            outData.musicVolume = std::clamp(root.at("musicVolume").get<int>(), 0, 100);
         }
         if (root.contains("unlockedUpgrades") && root.at("unlockedUpgrades").is_array()) {
             for (const auto& item : root.at("unlockedUpgrades")) {
@@ -61,7 +68,9 @@ bool SaveManager::save(const std::string& path, const SaveData& data) {
         }
 
         nlohmann::json root;
-        root["currentLevel"] = data.currentLevel;
+        root["currentLevel"] = std::clamp(data.currentLevel, 1, 2);
+        root["sfxVolume"] = std::clamp(data.sfxVolume, 0, 100);
+        root["musicVolume"] = std::clamp(data.musicVolume, 0, 100);
         root["unlockedUpgrades"] = data.unlockedUpgrades;
         root["usedQuestionIds"] = data.usedQuestionIds;
 
